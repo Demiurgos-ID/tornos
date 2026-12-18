@@ -1,0 +1,198 @@
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/chat_drag.rs b/packages/desktop/apps/desktop/src/shell/navigation/chat_drag.rs
+index f336981..b00cfe1 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/chat_drag.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/chat_drag.rs
+@@ -1,5 +1,5 @@
+ //! Fork (Tornos): drag a chat in the Recent sidebar onto a project to move it there
+-//! (`move_chat`). Pinned rows keep their own drag (`pin_drag`, reordering).
++//! (`move_chat`), onto a section to put it in, or onto its own project to take it out of its section. Pinned rows keep their own drag (`pin_drag`, reordering).
+ //!
+ //! A press lifts the row after 6 pt. It follows the pointer; the target is the project header
+ //! nearest above the pointer among the headers on screen (so anywhere in a project's block counts).
+@@ -66,17 +66,64 @@ pub(crate) fn note_head(s: &App, id: &str, rect: [f32; 4], head: Option<Head>) {
+     }
+ }
+ 
+-/// The header (section id, drop target) nearest above `y` among the sections listed now.
+-fn header_at(s: &App, y: f32) -> Option<(String, Option<Head>)> {
++/// The list section under `y`: its header or one of its chats there, else the nearest header above.
++fn section_at(s: &App, y: f32, dragged: &str) -> Option<String> {
+     let (_, list) = super::cached_view(s);
+     let live = s.kernel.slots.untracked(&CHAT_LIVE);
+-    let heads = live.heads.borrow();
++    let (rows, heads) = (live.rows.borrow(), live.heads.borrow());
++    let inside = |r: &[f32; 4]| y >= r[1] && y <= r[1] + r[3];
++    for sec in &list.sections {
++        if heads.get(&sec.id).is_some_and(|(r, _)| inside(r))
++            || sec.rows.iter().any(|row| row.uid() != dragged && rows.get(row.uid()).is_some_and(|r| inside(r)))
++        {
++            return Some(sec.id.clone());
++        }
++    }
+     list.sections
+         .iter()
+-        .filter_map(|sec| heads.get(&sec.id).map(|(r, h)| (sec.id.clone(), r[1], h.clone())))
+-        .filter(|(_, top, _)| *top <= y)
++        .filter_map(|sec| heads.get(&sec.id).map(|(r, _)| (sec.id.clone(), r[1])))
++        .filter(|(_, top)| *top <= y)
+         .max_by(|a, b| a.1.total_cmp(&b.1))
+-        .map(|(id, _, h)| (id, h))
++        .map(|(id, _)| id)
++}
++
++/// Whether dropping chat `uid` (of project section `own`) on list section `sec` does something:
++/// another section, another project, or its own project while it's in a section.
++fn valid(s: &App, uid: &str, own: &str, sec: &str) -> bool {
++    let doc = &crate::tabs::sections::state(s).doc;
++    if let Some(doc_id) = sec.strip_prefix("section:") {
++        return doc.get(doc_id).is_some() && doc.section_of(uid).is_none_or(|x| x.id != doc_id);
++    }
++    let is_project = s.kernel.slots.untracked(&CHAT_LIVE).heads.borrow().get(sec).is_some_and(|(_, h)| h.is_some());
++    is_project && (sec != own || doc.section_of(uid).is_some())
++}
++
++/// Chat `uid` into section `id`, pinning an automatically placed section to its project first.
++fn add_to_section(s: &mut App, uid: &str, id: &str) {
++    let Some(sec) = crate::tabs::sections::state(s).doc.get(id).cloned() else { return };
++    if sec.home.is_none()
++        && let Some(home) = super::move_chat::section_project(s, id)
++        && super::move_chat::chat_project(s, uid) != Some(home.clone())
++    {
++        crate::tabs::sections::sessions::set_home(s, id, Some(format!("{}\0{}", home.0.as_str(), home.1)));
++    }
++    crate::tabs::sections::sessions::add(s, uid, id);
++    crate::status_toast::succeed(s, format!("Added to {}", sec.name), "");
++}
++
++/// A section header in Recent, as a drop target: where it is, lit while a chat would go in.
++pub(crate) fn user_head(s: &App, p: &opencode_ui::palette::Pal, list_id: &str, inner: rune::El) -> rune::El {
++    let id = list_id.to_owned();
++    rune::el()
++        .key(format!("nav-drop-{list_id}"))
++        .w_full()
++        .radius(6.0)
++        .fill(if hot(s, list_id) { p.pressed } else { rune::Color::TRANSPARENT })
++        .child(inner)
++        .on_layout_tx(move |s: &mut App, rect: [f32; 4], tx: &mut Tx| {
++            tx.live_only();
++            note_head(s, &id, rect, None);
++        })
+ }
+ 
+ /// Swallows the press that ends a drag on row `uid`.
+@@ -121,7 +168,7 @@ pub(crate) fn on_drag(s: &mut App, uid: &str, server: &ServerKey, id: &str, own:
+                 ChatDrag::Lifted { uid: ref u, mid, .. } if u == uid => mid,
+                 _ => return,
+             };
+-            let target = header_at(s, mid + d.dy).and_then(|(sec, head)| head.map(|_| sec)).filter(|sec| sec != own);
++            let target = section_at(s, mid + d.dy, uid).filter(|sec| valid(s, uid, own, sec));
+             *s.kernel.slots.get_mut(&CHAT_DRAG) = ChatDrag::Lifted { uid: uid.to_owned(), mid, dx: d.dx, dy: d.dy, target };
+             tx.animated();
+         }
+@@ -135,10 +182,23 @@ pub(crate) fn on_drag(s: &mut App, uid: &str, server: &ServerKey, id: &str, own:
+                     if d.cancelled() {
+                         return;
+                     }
+-                    let head = target.and_then(|t| s.kernel.slots.untracked(&CHAT_LIVE).heads.borrow().get(&t).and_then(|(_, h)| h.clone()));
+-                    if let Some((to, project, name)) = head {
+-                        let to = ServerKey(std::sync::Arc::from(to.as_str()));
+-                        super::move_chat::start(s, server, id, &to, &project, &name);
++                    let Some(t) = target else { return };
++                    if let Some(doc_id) = t.strip_prefix("section:") {
++                        add_to_section(s, uid, doc_id);
++                        return;
++                    }
++                    let head = s.kernel.slots.untracked(&CHAT_LIVE).heads.borrow().get(&t).and_then(|(_, h)| h.clone());
++                    let in_section = crate::tabs::sections::state(s).doc.section_of(uid).is_some();
++                    if in_section {
++                        crate::tabs::sections::sessions::remove(s, uid);
++                    }
++                    if t != own {
++                        if let Some((to, project, name)) = head {
++                            let to = ServerKey(std::sync::Arc::from(to.as_str()));
++                            super::move_chat::start(s, server, id, &to, &project, &name);
++                        }
++                    } else if in_section {
++                        crate::status_toast::succeed(s, "Taken out of its section", "");
+                     }
+                 }
+                 _ => *s.kernel.slots.get_mut(&CHAT_DRAG) = ChatDrag::Idle,
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+index 6a0e535..3ba5f31 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+@@ -335,7 +335,7 @@ pub fn view(s: &App, p: &Pal) -> El {
+                 match lines[i] {
+                     NavLine::Header { .. } => {
+                         let el = match &section.heading {
+-                            Some(SectionHeading::User { id, name }) => user_header(s, p, section, id, name),
++                            Some(SectionHeading::User { id, name }) => super::chat_drag::user_head(s, p, &section.id, user_header(s, p, section, id, name)),
+                             _ => render_section_header(s, p, section, options_hdr == Some(i)),
+                         };
+                         header = Some(el.focus_return("nav-sessions-panes"));
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
+index 3d96204..1cc0801 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
+@@ -254,6 +254,31 @@ async fn run(
+     Ok((final_id, warning))
+ }
+ 
++/// Section `id`'s project: its Move to home, or the one project all its chats share.
++pub fn section_project(s: &App, id: &str) -> Option<(ServerKey, String)> {
++    let doc = &crate::tabs::sections::state(s).doc;
++    let sec = doc.get(id)?;
++    if let Some(h) = sec.home.as_deref() {
++        let (srv, pid) = h.split_once('\0')?;
++        return Some((ServerKey(std::sync::Arc::from(srv)), pid.to_owned()));
++    }
++    let (input, _) = super::cached_view(s);
++    let mut keys = sec
++        .members
++        .iter()
++        .filter_map(|m| input.sessions.iter().find(|x| &*x.uid == m.as_str()))
++        .map(|x| (x.server.clone(), x.project_id.as_deref().map(str::to_owned)));
++    let first = keys.next()?;
++    let pid = first.1.clone()?;
++    keys.all(|k| k == first).then(|| (first.0.clone(), pid))
++}
++
++/// Chat `uid`'s server and project.
++pub fn chat_project(s: &App, uid: &str) -> Option<(ServerKey, String)> {
++    let (input, _) = super::cached_view(s);
++    input.sessions.iter().find(|x| &*x.uid == uid).and_then(|x| Some((x.server.clone(), x.project_id.as_deref()?.to_owned())))
++}
++
+ /// A new chat in project `project`'s folder on `server` (switching the window to that server).
+ pub fn new_session(s: &mut App, server: &ServerKey, project: &str, tx: &mut Tx) {
+     if *server != *crate::servers::runtime::active(s) {
+diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
+index 199baf6..3d14e3c 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
+@@ -199,6 +199,8 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
+     let Some(section) = sec::state(s).doc.get(id).cloned() else { return };
+     let menu = Menu::new(section.name.clone())
+         .min_width(192.0)
++        .item(Item::new("new-session", t!("command.session.new")))
++        .separator()
+         .item(Item::new("rename", t!("rune.sections.rename")))
+         .item(Item::new("toggle", if collapsed { t!("rune.sections.expand") } else { t!("rune.sections.collapse") }));
+     // Fork: Move to > where Recent draws it (Group by Project): automatic, the top, or a project.
+@@ -235,6 +237,16 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
+             Some("rename") => sec::start_rename(s, &id, tx),
+             Some("toggle") => sec::sessions::fold(s, &id),
+             Some("remove") => sec::remove_section(s, &id, tx),
++            Some("new-session") => {
++                // Fork (Tornos): a new chat in the section's project, put in the section.
++                match crate::shell::navigation::move_chat::section_project(s, &id) {
++                    Some((srv, project)) => crate::shell::navigation::move_chat::new_session(s, &srv, &project, tx),
++                    None => s.new_session(tx),
++                }
++                if let Some(uid) = s.current_tab() {
++                    sec::sessions::add(s, &uid, &id);
++                }
++            }
+             Some("home:auto") => sec::sessions::set_home(s, &id, None),
+             Some("home:top") => sec::sessions::set_home(s, &id, Some(String::new())),
+             Some(p) if p.starts_with("home:p:") => {

@@ -1,0 +1,98 @@
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+index f9e5969..6a0e535 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+@@ -349,7 +349,8 @@ pub fn view(s: &App, p: &Pal) -> El {
+                         });
+                         let under_project = matches!(section.heading, Some(SectionHeading::Project { .. }))
+                             || (section.kind == SectionKind::User && section.depth > 0);
+-                        let under_server = matches!(section.heading, Some(SectionHeading::Server { .. }));
++                        let under_server = matches!(section.heading, Some(SectionHeading::Server { .. }))
++                            || section.id.starts_with("server-rows:");
+                         let r = &section.rows[row_idx];
+                         let gap = if first_row && header.is_none() { 0.0 } else { ROW_GAP };
+                         first_row = false;
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+index 469be1d..2279d73 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+@@ -310,6 +310,8 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+     // Fork: sections waiting for their project, by (server, project id): a session of it (for the
+     // project's name) and each section's (id, name, sessions).
+     let mut user_under: FxHashMap<(String, String), (Option<usize>, Vec<(String, String, Vec<usize>)>)> = FxHashMap::default();
++    // Fork: in Group by Server, sections waiting for their server, by server key.
++    let mut user_by_server: FxHashMap<String, Vec<(String, String, Vec<usize>)>> = FxHashMap::default();
+     // A person's own sections sit right under the pins, above the automatic ones; a session in one
+     // shows only there.
+     if !input.user_sections.is_empty() {
+@@ -324,6 +326,23 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+             None => true,
+         });
+         for (u, list) in input.user_sections.iter().zip(lists) {
++            // Fork: in Group by Server, a section on one server (or homed in a project there) nests in it.
++            if matches!(group_by, GroupBy::Server) && u.home.as_deref() != Some("") {
++                let srv = match u.home.as_deref().and_then(|h| h.split_once('\0')) {
++                    Some((srv, _)) => Some(srv.to_owned()),
++                    None => {
++                        let mut keys = list.iter().map(|&i| input.sessions[i].server.as_str());
++                        match keys.next() {
++                            Some(first) if keys.all(|k| k == first) => Some(first.to_owned()),
++                            _ => None,
++                        }
++                    }
++                };
++                if let Some(srv) = srv {
++                    user_by_server.entry(srv).or_default().push((u.id.clone(), u.name.clone(), list));
++                    continue;
++                }
++            }
+             // Fork: in Group by Project, a section whose sessions all share one project nests in it.
+             let home = if !matches!(group_by, GroupBy::Project) || u.home.as_deref() == Some("") {
+                 None
+@@ -591,11 +610,45 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+                     .2
+                     .push(idx);
+             }
++            // Fork: a server whose chats are all in its sections still shows, as their parent.
++            for srv in user_by_server.keys() {
++                if let Some((rank, x)) = input.servers.iter().enumerate().find(|(_, x)| x.key.as_str() == srv.as_str()) {
++                    buckets.entry(x.key.as_str()).or_insert_with(|| (rank, x.name.clone(), Vec::new()));
++                }
++            }
+             let mut ordered: Vec<(String, _)> =
+                 buckets.into_iter().map(|(server, bucket)| (format!("server:{server}"), bucket)).collect();
+             ordered.sort_unstable_by(|a, b| a.1.0.cmp(&b.1.0).then_with(|| rune::text::compare_names(&a.1.1, &b.1.1)).then_with(|| a.0.cmp(&b.0)));
+             for (id, (_, name, list)) in ordered {
+-                specs.push(Spec::sessions(id, SectionKind::Group, Some(SectionHeading::Server { name }), build_entries(list, &cmp_recent)));
++                let subs = user_by_server.remove(&id["server:".len()..]).unwrap_or_default();
++                if subs.is_empty() || input.collapsed.contains(&id) {
++                    // Folded, it holds its sections' sessions itself (keeps the selected row, counts the rest).
++                    let mut all = list;
++                    for (_, _, l) in subs {
++                        all.extend(l);
++                    }
++                    specs.push(Spec::sessions(id, SectionKind::Group, Some(SectionHeading::Server { name }), build_entries(all, &cmp_recent)));
++                    continue;
++                }
++                // Open: its header, its sections one level deeper, then its other chats (no header).
++                let rest = format!("server-rows:{}", &id["server:".len()..]);
++                let mut spec = Spec::sessions(id, SectionKind::Group, Some(SectionHeading::Server { name }), Vec::new());
++                spec.keep = true;
++                specs.push(spec);
++                for (uid, uname, l) in subs {
++                    let heading = SectionHeading::User { id: uid.clone(), name: uname };
++                    let mut spec = Spec::sessions(crate::tabs::sections::sessions::list_id(&uid), SectionKind::User, Some(heading), build_entries(l, &cmp_recent));
++                    spec.depth = 1;
++                    specs.push(spec);
++                }
++                specs.push(Spec::sessions(rest, SectionKind::Group, None, build_entries(list, &cmp_recent)));
++            }
++            // Sections whose server isn't listed any more still show, at the top level.
++            for (_, subs) in user_by_server.drain() {
++                for (uid, uname, l) in subs {
++                    let heading = SectionHeading::User { id: uid.clone(), name: uname };
++                    specs.push(Spec::sessions(crate::tabs::sections::sessions::list_id(&uid), SectionKind::User, Some(heading), build_entries(l, &cmp_recent)));
++                }
+             }
+         }
+         GroupBy::Date => {

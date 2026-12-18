@@ -1,0 +1,207 @@
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+index cfb58b8..06d093e 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+@@ -94,6 +94,9 @@ pub fn settle_moves(s: &mut App, tx: &mut Tx) -> bool {
+     false
+ }
+ 
++/// Fork: how far a project inside its Area is indented.
++const NESTED_INDENT: f32 = 12.0;
++
+ fn moved(a: &ListView, b: &ListView) -> bool {
+     a.order != b.order
+         || a.lines_inline.1 != b.lines_inline.1
+@@ -315,7 +318,8 @@ pub fn view(s: &App, p: &Pal) -> El {
+                 }
+                 continue;
+             }
+-            let above = if first_block { 0.0 } else { 12.0 };
++            // Fork: a project inside its Area sits closer to its siblings, indented under it.
++            let above = if first_block { 0.0 } else if section.nested { 4.0 } else { 12.0 };
+             first_block = false;
+             y += above;
+             let mut header = None;
+@@ -370,7 +374,8 @@ pub fn view(s: &App, p: &Pal) -> El {
+                 rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
+             }
+             let rows = (!rows.is_empty()).then_some(rows);
+-            blocks = blocks.child(crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0));
++            let block = crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0);
++            blocks = blocks.child(if section.nested { block.pl(NESTED_INDENT) } else { block });
+         }
+         blocks
+     };
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
+index db42040..6895719 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
+@@ -25,6 +25,7 @@ fn section_title(heading: &SectionHeading) -> String {
+         SectionHeading::Project { name, .. } | SectionHeading::Server { name } | SectionHeading::User { name, .. } => name.clone(),
+         SectionHeading::Running => t!("navigation.section.running").to_owned(),
+         SectionHeading::Archived => t!("navigation.section.archived").to_owned(),
++        SectionHeading::Area { name } => name.to_uppercase(),
+     }
+ }
+ 
+@@ -103,6 +104,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
+             SectionHeading::Running => 5u8.hash(&mut h),
+             SectionHeading::Archived => 6u8.hash(&mut h),
+             SectionHeading::Date(d) => (7u8, d.id()).hash(&mut h),
++            SectionHeading::Area { name } => (8u8, name.as_str()).hash(&mut h),
+         }
+         sec.unread.len().hash(&mut h);
+         for (srv, id) in sec.unread.iter() {
+@@ -126,6 +128,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
+             SectionHeading::Project { project_id: None, .. } if projectless => {
+                 Some(el().key("no-project-icon").size(16.0, 16.0).center().child(icon(&ic::FOLDER, 14.0).color(p.icon_muted)))
+             }
++            SectionHeading::Area { .. } => Some(el().key("area-icon").size(16.0, 16.0).center().child(icon(&ic::FOLDER, 14.0).color(p.icon_muted))),
+             SectionHeading::Server { .. } => Some(el().key("server-icon").size(16.0, 16.0).center().child(icon(&ic::SERVER, 12.0).color(p.icon_muted))),
+             _ => None,
+         };
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+index 4036320..5c9c4a5 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+@@ -293,7 +293,7 @@ fn section_rc_bytes(sec: &Rc<model::Section>, seen_bytes: &mut HashSet<usize>) -
+                 .map_or(0, String::capacity)
+                 .saturating_add(name.capacity())
+                 .saturating_add(shelf.as_ref().map_or(0, |l| source::rc_str_bytes(&l.first_uid, seen_bytes))),
+-            model::SectionHeading::Server { name } => name.capacity(),
++            model::SectionHeading::Server { name } | model::SectionHeading::Area { name } => name.capacity(),
+             model::SectionHeading::User { id, name } => id.capacity().saturating_add(name.capacity()),
+             model::SectionHeading::Status(_)
+             | model::SectionHeading::Date(_)
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/model.rs b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
+index 6b257b9..e032f98 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/model.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
+@@ -300,6 +300,8 @@ pub enum SectionHeading {
+     Date(DateSection),
+     Project { server: Option<ServerKey>, project_id: Option<String>, name: String, shelf: Option<RunningLink> },
+     Server { name: String },
++    /// Fork: a primary area over the projects named `Area › Project` (Group by Project).
++    Area { name: String },
+     /// A person's own section (`tabs::sections`), drawn with side tabs' header.
+     User { id: String, name: String },
+     Running,
+@@ -513,6 +515,22 @@ pub struct Section {
+     pub read: Rc<[(ServerKey, SharedStr)]>,
+     /// Running sessions the section holds; a collapsed Running tray says how many.
+     pub running: usize,
++    /// Fork: a project section drawn inside its Area (indented, closer to its siblings).
++    pub nested: bool,
++}
++
++/// Fork: splits a project name `Area › Project` (or `Area / Project`) into the area and the
++/// project's own name. A name without a separator, or with an empty side, has no area.
++pub fn split_area(name: &str) -> Option<(&str, &str)> {
++    for sep in [" \u{203a} ", " / "] {
++        if let Some((area, project)) = name.split_once(sep) {
++            let (area, project) = (area.trim(), project.trim());
++            if !area.is_empty() && !project.is_empty() {
++                return Some((area, project));
++            }
++        }
++    }
++    None
+ }
+ 
+ pub struct ListView {
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+index 07f2f87..2952d0d 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+@@ -46,11 +46,12 @@ struct Spec {
+     kind: SectionKind,
+     heading: Option<SectionHeading>,
+     entries: SpecEntries,
++    nested: bool,
+ }
+ 
+ impl Spec {
+     fn sessions(id: impl Into<String>, kind: SectionKind, heading: Option<SectionHeading>, entries: Vec<SessionEntry>) -> Self {
+-        Self { id: id.into(), kind, heading, entries: SpecEntries::Sessions(entries) }
++        Self { id: id.into(), kind, heading, entries: SpecEntries::Sessions(entries), nested: false }
+     }
+ }
+ 
+@@ -298,7 +299,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+     let shelf_entries = build_entries(shelf_list, &cmp_started);
+ 
+     let mut specs = vec![
+-        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, entries: SpecEntries::Drafts(draft_rows) },
++        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, entries: SpecEntries::Drafts(draft_rows), nested: false },
+         Spec::sessions("pinned", SectionKind::Pinned, None, pinned_entries),
+     ];
+ 
+@@ -399,9 +400,44 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+                 })
+                 .collect();
+             ordered.sort_unstable_by(|a, b| a.1.rank.cmp(&b.1.rank).then_with(|| rune::text::compare_names(&a.1.name, &b.1.name)).then_with(|| a.0.cmp(&b.0)));
+-            for (id, b) in ordered {
+-                let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name: b.name, shelf: b.shelf };
+-                specs.push(Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent)));
++            // Fork: projects named `Area › Project` nest under one foldable Area header. Keep each
++            // area's projects together (stable sort by area, or by its own name when it has none;
++            // plain projects before an area of the same name), then emit the area, then them.
++            ordered.sort_by(|a, b| {
++                let key = |b: &ProjectBucket| match super::model::split_area(&b.name) {
++                    Some((area, _)) => (area.to_owned(), true),
++                    None => (b.name.clone(), false),
++                };
++                let (ka, kb) = (key(&a.1), key(&b.1));
++                a.1.rank.cmp(&b.1.rank).then_with(|| rune::text::compare_names(&ka.0, &kb.0)).then_with(|| ka.1.cmp(&kb.1))
++            });
++            let mut it = ordered.into_iter().peekable();
++            while let Some((id, b)) = it.next() {
++                let Some(area) = super::model::split_area(&b.name).map(|(a, _)| a.to_owned()) else {
++                    let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name: b.name, shelf: b.shelf };
++                    specs.push(Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent)));
++                    continue;
++                };
++                let mut members = vec![(id, b)];
++                while let Some(next) = it.next_if(|(_, nb)| super::model::split_area(&nb.name).is_some_and(|(a, _)| a == area)) {
++                    members.push(next);
++                }
++                let area_id = format!("area:{area}");
++                if input.collapsed.contains(&area_id) {
++                    // Folded: the area holds its projects' sessions itself, so it keeps the
++                    // selected row, counts the rest and carries their marks, as any fold does.
++                    let all: Vec<usize> = members.into_iter().flat_map(|(_, b)| b.list).collect();
++                    specs.push(Spec::sessions(area_id, SectionKind::Group, Some(SectionHeading::Area { name: area }), build_entries(all, &cmp_recent)));
++                    continue;
++                }
++                specs.push(Spec::sessions(area_id, SectionKind::Group, Some(SectionHeading::Area { name: area }), Vec::new()));
++                for (id, b) in members {
++                    let name = super::model::split_area(&b.name).map_or_else(|| b.name.clone(), |(_, p)| p.to_owned());
++                    let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name, shelf: b.shelf };
++                    let mut spec = Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent));
++                    spec.nested = true;
++                    specs.push(spec);
++                }
+             }
+         }
+         GroupBy::Server => {
+@@ -462,7 +498,8 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+         .into_iter()
+         .filter_map(|item| {
+             let empty = item.entries.is_empty();
+-            if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
++            // Fork: an open Area header stays though it holds no rows itself (its projects do).
++            if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. }) | Some(SectionHeading::Area { .. })) {
+                 return None;
+             }
+             let mut sec = finish(item, input, &requests, &status_of, &make_session_row);
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
+index 1bf1656..d03857a 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
+@@ -73,5 +73,5 @@ pub(super) fn finish(
+             (rows, hidden_mark, Rc::from(hidden_sessions), Rc::from(unread), Rc::from(read), running)
+         }
+     };
+-    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running }
++    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running, nested: item.nested }
+ }

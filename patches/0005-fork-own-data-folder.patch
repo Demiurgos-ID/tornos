@@ -1,0 +1,16 @@
+diff --git a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+index da25ff4..f917da4 100644
+--- a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
++++ b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+@@ -63,6 +63,11 @@ fn pr_id() -> String {
+         Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("{APP_ID}.pr-{n}"),
+         // Stable and beta are apps of their own beside dev's (`win_install::side_by_side`), each
+         // with its own `userData` as OpenCode Desktop's channels have; dev keeps `rune-opencode`.
++        // Fork: a fork build keeps folders of its own (`rune-opencode.<fork id>`), so it runs
++        // beside the official app with its own settings and single-instance lock.
++        _ if option_env!("OPENCODE_FORK_ID").is_some_and(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) => {
++            format!("{APP_ID}.{}", option_env!("OPENCODE_FORK_ID").unwrap_or_default())
++        }
+         _ => match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
+             Some(c @ ("stable" | "beta")) => format!("{APP_ID}.{c}"),
+             _ => APP_ID.to_owned(),

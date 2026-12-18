@@ -1,0 +1,190 @@
+diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/en.json b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
+index 67ab612..c9ce479 100644
+--- a/packages/desktop/crates/opencode-i18n/locales/rune/en.json
++++ b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
+@@ -855,5 +855,12 @@
+   "rune.settings.server.starting.description": "{{server}} is starting. Its settings will appear here once it is ready.",
+   "rune.sidebar.unsentDraft": "Unsent draft",
+   "rune.settings.shortcuts.recordKeys": "Record keys",
+-  "rune.settings.shortcuts.stopRecording": "Stop recording"
++  "rune.settings.shortcuts.stopRecording": "Stop recording",
++  "rune.tornos.messageZone.title": "Message times",
++  "rune.tornos.messageZone.description": "The time zone of the time shown under each reply",
++  "rune.tornos.messageZone.system": "System",
++  "rune.tornos.messageZone.wib": "WIB (UTC+7)",
++  "rune.tornos.messageZone.wita": "WITA (UTC+8)",
++  "rune.tornos.messageZone.wit": "WIT (UTC+9)",
++  "rune.tornos.messageZone.utc": "UTC"
+ }
+diff --git a/packages/desktop/crates/opencode-i18n/src/date.rs b/packages/desktop/crates/opencode-i18n/src/date.rs
+index 3e79d76..6316c4e 100644
+--- a/packages/desktop/crates/opencode-i18n/src/date.rs
++++ b/packages/desktop/crates/opencode-i18n/src/date.rs
+@@ -340,3 +340,42 @@ fn first_day(region: &str) -> u32 {
+         1
+     }
+ }
++
++/// Fork (Tornos): the zone reply times are shown in: `i32::MIN` = the system's, else seconds east of
++/// UTC (Settings -> General -> Message times).
++pub static TORNOS_ZONE: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(i32::MIN);
++
++/// Fork (Tornos): the chosen zone's offset (seconds east of UTC), or `None` for the system's.
++pub fn tornos_zone() -> Option<i32> {
++    let v = TORNOS_ZONE.load(std::sync::atomic::Ordering::Relaxed);
++    (v != i32::MIN).then_some(v)
++}
++
++/// Fork (Tornos): the short name shown next to a time in `offset`'s zone.
++pub fn tornos_zone_label(offset: i32) -> String {
++    match offset {
++        25_200 => "WIB".into(),
++        28_800 => "WITA".into(),
++        32_400 => "WIT".into(),
++        0 => "UTC".into(),
++        o => format!("UTC{}{}", if o < 0 { '-' } else { '+' }, o.abs() / 3600),
++    }
++}
++
++/// Fork (Tornos): the civil date and time at `ms` (Unix milliseconds) in a fixed `offset` zone.
++pub fn moment_at(ms: i64, offset: i32) -> Moment {
++    let secs = ms.div_euclid(1000) + i64::from(offset);
++    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
++    // Howard Hinnant's civil_from_days.
++    let z = days + 719_468;
++    let era = z.div_euclid(146_097);
++    let doe = z - era * 146_097;
++    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
++    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
++    let mp = (5 * doy + 2) / 153;
++    let day = (doy - (153 * mp + 2) / 5 + 1) as u32;
++    let month = if mp < 10 { mp + 3 } else { mp - 9 } as u32;
++    let year = (yoe + era * 400 + i64::from(month <= 2)) as i32;
++    Moment { year, month, day, hour: (rem / 3600) as u32, minute: ((rem % 3600) / 60) as u32, offset }
++}
++
+diff --git a/packages/desktop/crates/session-view/src/timeline/parts_ui.rs b/packages/desktop/crates/session-view/src/timeline/parts_ui.rs
+index 55fe5aa..4323cc8 100644
+--- a/packages/desktop/crates/session-view/src/timeline/parts_ui.rs
++++ b/packages/desktop/crates/session-view/src/timeline/parts_ui.rs
+@@ -500,6 +500,7 @@ pub(super) fn hash_reply_meta(
+         false.hash(&mut h);
+     }
+     facts.tps.map(f64::to_bits).hash(&mut h);
++    opencode_i18n::date::tornos_zone().hash(&mut h);
+     h.finish()
+ }
+ 
+@@ -550,10 +551,18 @@ pub(super) fn build_reply_meta(
+         && done > 0
+     {
+         use opencode_i18n::date::{Style, format};
+-        let at = |ms: i64, style: Style| format(style, crate::turn_errors::moment(rune::LocalTime::at(ms)));
++        let zone = opencode_i18n::date::tornos_zone();
++        let at = |ms: i64, style: Style| match zone {
++            Some(off) => format(style, opencode_i18n::date::moment_at(ms, off)),
++            None => format(style, crate::turn_errors::moment(rune::LocalTime::at(ms))),
++        };
+         let now = now_min.unwrap_or(0);
+         let today = now > 0 && at(now, Style::MonthDayYear) == at(done, Style::MonthDayYear);
+-        let label = at(done, if today { Style::Time } else { Style::MonthDayTime });
++        let mut label = at(done, if today { Style::Time } else { Style::MonthDayTime });
++        if let Some(off) = zone {
++            label.push(' ');
++            label.push_str(&opencode_i18n::date::tornos_zone_label(off));
++        }
+         items.push((label, false, Some(sent_time_tooltip(done, now))));
+     }
+     items
+diff --git a/packages/desktop/features/settings/src/lib.rs b/packages/desktop/features/settings/src/lib.rs
+index 2dd46dc..44452ed 100644
+--- a/packages/desktop/features/settings/src/lib.rs
++++ b/packages/desktop/features/settings/src/lib.rs
+@@ -140,6 +140,8 @@ pub struct Settings {
+     pub last_used: BTreeMap<String, String>,
+     /// What Enter does while the agent works (`general.followUpBehavior`).
+     pub follow_up: FollowUp,
++    /// Fork (Tornos): the zone of reply times.
++    pub message_zone: crate::prefs::MessageZone,
+     /// Ctrl-scroll and trackpad pinches zoom the window (Desktop's `pinchZoom`); off by default.
+     pub pinch_zoom: bool,
+     /// Underline misspelt words while typing (Desktop's `spellcheck`); on by default.
+@@ -227,6 +229,7 @@ impl Default for Settings {
+             worktree: Worktree::default(),
+             last_used: BTreeMap::new(),
+             follow_up: FollowUp::default(),
++            message_zone: crate::prefs::MessageZone::default(),
+             pinch_zoom: false,
+             spellcheck: true,
+             keep_service_running: true,
+@@ -303,6 +306,7 @@ impl Settings {
+         m.insert("language".into(), json!(self.language));
+         m.insert("workspaces".into(), json!({ "startIn": self.start_in.name(), "worktree": self.worktree.name(), "lastUsed": self.last_used }));
+         m.insert("followUpBehavior".into(), json!(self.follow_up.name()));
++        m.insert("messageZone".into(), json!(self.message_zone.name()));
+         m.insert("pinchZoom".into(), json!(self.pinch_zoom));
+         m.insert("spellcheck".into(), json!(self.spellcheck));
+         m.insert("spellcheckLanguages".into(), json!(self.spellcheck_languages));
+@@ -388,6 +392,11 @@ impl Settings {
+                 })
+                 .unwrap_or_default(),
+             follow_up: FollowUp::parse(v["followUpBehavior"].as_str()),
++            message_zone: {
++                let zone = crate::prefs::MessageZone::parse(v["messageZone"].as_str());
++                zone.apply();
++                zone
++            },
+             pinch_zoom: v["pinchZoom"].as_bool().unwrap_or(d.pinch_zoom),
+             spellcheck: v["spellcheck"].as_bool().unwrap_or(d.spellcheck),
+             close_to_tray: v["closeToTray"].as_bool().unwrap_or(d.close_to_tray),
+diff --git a/packages/desktop/features/settings/src/pages/general.rs b/packages/desktop/features/settings/src/pages/general.rs
+index fb5f37a..65f7104 100644
+--- a/packages/desktop/features/settings/src/pages/general.rs
++++ b/packages/desktop/features/settings/src/pages/general.rs
+@@ -130,6 +130,12 @@ pub(crate) const MAIN_PREFERENCES: &[PreferenceRow] = &[
+     gen_choice::<FollowUp>("settings-follow-up-behavior", "settings-follow-up-behavior-select", key!("settings.general.row.followUpBehavior.title"), RowDescription::Dynamic(follow_up_description), |s| s.follow_up.name(), |x, id| x.follow_up = FollowUp::parse(Some(id)))
+         .keywords("queue steer follow up")
+         .omit_search_description(),
++    // Fork (Tornos): the zone of reply times.
++    gen_choice::<crate::prefs::MessageZone>("settings-message-zone", "settings-message-zone-select", key!("rune.tornos.messageZone.title"), RowDescription::Static(key!("rune.tornos.messageZone.description")), |s| s.message_zone.name(), |x, id| {
++        x.message_zone = crate::prefs::MessageZone::parse(Some(id));
++        x.message_zone.apply();
++    })
++    .keywords("time zone timezone wib wita wit utc message reply time clock"),
+     // Moved below Follow-up behavior (`packages/app/src/settings/general/general.tsx:327-337`, `opencode#67951`).
+     gen_switch("settings-shared-side-panel", "shared-side-panel-switch", key!("settings.general.row.sharedSidePanel.title"), key!("settings.general.row.sharedSidePanel.description"), |s| s.shared_side_panel, |x, on| x.shared_side_panel = on)
+         .keywords("right side panel review sidebar persist keep open sessions switch"),
+diff --git a/packages/desktop/features/settings/src/prefs.rs b/packages/desktop/features/settings/src/prefs.rs
+index be30054..ae301ff 100644
+--- a/packages/desktop/features/settings/src/prefs.rs
++++ b/packages/desktop/features/settings/src/prefs.rs
+@@ -118,6 +118,29 @@ choice! {
+     FollowUp { Queue => "queue", "settings.general.row.followUpBehavior.queue", Steer => "steer", "settings.general.row.followUpBehavior.steer" } default Steer
+ }
+ 
++choice! {
++    /// Fork (Tornos): the zone of reply times.
++    MessageZone { System => "system", "rune.tornos.messageZone.system", Wib => "wib", "rune.tornos.messageZone.wib", Wita => "wita", "rune.tornos.messageZone.wita", Wit => "wit", "rune.tornos.messageZone.wit", Utc => "utc", "rune.tornos.messageZone.utc" } default System
++}
++
++impl MessageZone {
++    /// Seconds east of UTC, or `None` for the system's zone.
++    pub fn offset(self) -> Option<i32> {
++        match self {
++            Self::System => None,
++            Self::Wib => Some(25_200),
++            Self::Wita => Some(28_800),
++            Self::Wit => Some(32_400),
++            Self::Utc => Some(0),
++        }
++    }
++
++    /// Makes reply times use this zone.
++    pub fn apply(self) {
++        opencode_i18n::date::TORNOS_ZONE.store(self.offset().unwrap_or(i32::MIN), std::sync::atomic::Ordering::Relaxed);
++    }
++}
++
+ choice! {
+     /// The timeline's column (`general.timelineWidth`).
+     TimelineWidth { Focused => "focused", "settings.timeline.row.width.focused", Comfortable => "comfortable", "settings.timeline.row.width.comfortable", Wide => "wide", "settings.timeline.row.width.wide" } default Comfortable
