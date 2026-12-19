@@ -1,0 +1,970 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tornos <tornos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 05:54:15 +0000
+Subject: [PATCH 3/6] =?UTF-8?q?Sidebar:=20group=20by=20project/server/date?=
+ =?UTF-8?q?,=20areas=20(Area=20=E2=80=BA=20Project),=20move=20to=20area,?=
+ =?UTF-8?q?=20new=20project=20in=20an=20area,=20Settings=20in=20the=20side?=
+ =?UTF-8?q?bar,=20list=20options=20on=20top?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+---
+ .../desktop/src/shell/navigation/customize.rs |  33 +++-
+ .../apps/desktop/src/shell/navigation/list.rs |  14 +-
+ .../src/shell/navigation/list/section.rs      |  95 ++++++++++-
+ .../apps/desktop/src/shell/navigation/mod.rs  |  15 +-
+ .../desktop/src/shell/navigation/model.rs     |  18 ++
+ .../src/shell/navigation/new_project.rs       | 156 ++++++++++++++++++
+ .../src/shell/navigation/view_model.rs        |  49 +++++-
+ .../shell/navigation/view_model/sections.rs   |   2 +-
+ .../src/shell/view/sidebar/sections/mod.rs    |   4 +-
+ .../src/client/browser_rpc/tunnel/pool.rs     | 113 +++++++++++--
+ .../client/browser_rpc/tunnel/proxy/conn.rs   |   7 +-
+ .../crates/opencode-kit/src/client/upload.rs  |  31 ++--
+ .../features/settings/src/new_navigation.rs   |  18 +-
+ 13 files changed, 511 insertions(+), 44 deletions(-)
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/new_project.rs
+
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
+index 0d29397d..34f932a7 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
+@@ -134,10 +134,37 @@ fn build_menu(s: &App) -> Menu {
+         |m, g| m.item(Item::new(format!("navv:groupBy:{}", g.name()), g.label()).radio(g == eff_group)),
+     );
+ 
+-    sort_menu(s)
++    let menu = sort_menu(s)
+         .submenu_value("navv:groupBy", t!("navigation.setting.groupBy.title"), eff_group.label(), group_by)
+         .submenu("navv:row", t!("rune.navigation.view.row"), row_menu(s))
+-        .submenu("navv:actions", t!("rune.navigation.view.actions"), actions_menu(s))
++        .submenu("navv:actions", t!("rune.navigation.view.actions"), actions_menu(s));
++    // Fork (Tornos, fork.37): Fold all / Unfold all, as on the phone.
++    if eff_group == GroupBy::None {
++        return menu;
++    }
++    let folded = !super::state(s).collapsed.is_empty();
++    menu.separator()
++        .item(Item::new("navv:foldAll", "Fold all"))
++        .items(folded.then(|| Item::new("navv:unfoldAll", "Unfold all")))
++}
++
++/// Fork (Tornos, fork.37): folds every header the list shows (the Running tray stays as it is).
++fn fold_all(s: &mut App) {
++    let (_, list) = super::cached_view(s);
++    let ids: Vec<String> = list
++        .sections
++        .iter()
++        .filter(|sec| sec.collapsible && sec.heading.is_some() && !matches!(sec.kind, super::model::SectionKind::Working))
++        .map(|sec| sec.id.clone())
++        .collect();
++    super::state_mut(s).collapsed.extend(ids);
++    super::fold_memory::save(s);
++}
++
++/// Fork (Tornos, fork.37): opens every folded header.
++fn unfold_all(s: &mut App) {
++    super::state_mut(s).collapsed.clear();
++    super::fold_memory::save(s);
+ }
+ 
+ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
+@@ -178,6 +205,8 @@ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
+         return;
+     }
+     match rest {
++        "foldAll" => fold_all(s),
++        "unfoldAll" => unfold_all(s),
+         "toggle:time" => s.change_settings(|x| x.new_navigation.show_time = !x.new_navigation.show_time),
+         "toggle:project" => s.change_settings(|x| x.new_navigation.show_project = !x.new_navigation.show_project),
+         "toggle:server" => s.change_settings(|x| x.new_navigation.show_server = !x.new_navigation.show_server),
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+index cfb58b8a..9a6b96b0 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+@@ -94,6 +94,9 @@ pub fn settle_moves(s: &mut App, tx: &mut Tx) -> bool {
+     false
+ }
+ 
++/// Fork: how far a project inside its Area is indented.
++const NESTED_INDENT: f32 = 12.0;
++
+ fn moved(a: &ListView, b: &ListView) -> bool {
+     a.order != b.order
+         || a.lines_inline.1 != b.lines_inline.1
+@@ -247,15 +250,19 @@ pub fn view(s: &App, p: &Pal) -> El {
+     // session switches when `home_active` and `auto_active` stay unchanged.
+     let auto_active = *s.route == Route::Automations && !s.settings_open();
+     let home_active = s.home_shown();
++    // Fork (Tornos): Settings sits in the sidebar, under Home.
++    let settings_active = s.settings_open();
+     let actions_ver = (
+         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
+         opencode_i18n::locale().id(),
+         home_active,
+         auto_active,
++        settings_active,
+     );
+     let actions = rune::memo("nav-sessions-actions", actions_ver, || {
+         let new_btn = action_btn(p, "nav-new", &ic::EDIT, t!("command.session.new"), false);
+         let home = action_btn(p, "nav-home", &crate::view::sidebar::pinned_area::SESSIONS_STACK, t!("home.title"), home_active);
++        let settings_btn = action_btn(p, "nav-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), settings_active);
+         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), false);
+         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);
+         col()
+@@ -265,6 +272,7 @@ pub fn view(s: &App, p: &Pal) -> El {
+             .child(home.on_press(|s: &mut App, tx: &mut Tx| {
+                 s.toggle_home(tx);
+             }))
++            .child(settings_btn.on_press(|s: &mut App, tx: &mut Tx| s.toggle_settings(tx)))
+             .child(search.on_press(App::open_session_search))
+             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
+     });
+@@ -315,7 +323,8 @@ pub fn view(s: &App, p: &Pal) -> El {
+                 }
+                 continue;
+             }
+-            let above = if first_block { 0.0 } else { 12.0 };
++            // Fork: a project inside its Area sits closer to its siblings, indented under it.
++            let above = if first_block { 0.0 } else if section.nested { 4.0 } else { 12.0 };
+             first_block = false;
+             y += above;
+             let mut header = None;
+@@ -370,7 +379,8 @@ pub fn view(s: &App, p: &Pal) -> El {
+                 rows.push(crate::view::sidebar::sections::band_spacer(format!("nav-gap-{}-{from}", section.id), run));
+             }
+             let rows = (!rows.is_empty()).then_some(rows);
+-            blocks = blocks.child(crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0));
++            let block = crate::view::sidebar::sections::section_block(s, &section.id, above, header, rows, false, 0.0);
++            blocks = blocks.child(if section.nested { block.pl(NESTED_INDENT) } else { block });
+         }
+         blocks
+     };
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
+index db420409..39cee7b9 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
+@@ -25,6 +25,7 @@ fn section_title(heading: &SectionHeading) -> String {
+         SectionHeading::Project { name, .. } | SectionHeading::Server { name } | SectionHeading::User { name, .. } => name.clone(),
+         SectionHeading::Running => t!("navigation.section.running").to_owned(),
+         SectionHeading::Archived => t!("navigation.section.archived").to_owned(),
++        SectionHeading::Area { name } => name.to_uppercase(),
+     }
+ }
+ 
+@@ -103,6 +104,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
+             SectionHeading::Running => 5u8.hash(&mut h),
+             SectionHeading::Archived => 6u8.hash(&mut h),
+             SectionHeading::Date(d) => (7u8, d.id()).hash(&mut h),
++            SectionHeading::Area { name } => (8u8, name.as_str()).hash(&mut h),
+         }
+         sec.unread.len().hash(&mut h);
+         for (srv, id) in sec.unread.iter() {
+@@ -126,6 +128,7 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
+             SectionHeading::Project { project_id: None, .. } if projectless => {
+                 Some(el().key("no-project-icon").size(16.0, 16.0).center().child(icon(&ic::FOLDER, 14.0).color(p.icon_muted)))
+             }
++            SectionHeading::Area { .. } => Some(el().key("area-icon").size(16.0, 16.0).center().child(icon(&ic::FOLDER, 14.0).color(p.icon_muted))),
+             SectionHeading::Server { .. } => Some(el().key("server-icon").size(16.0, 16.0).center().child(icon(&ic::SERVER, 12.0).color(p.icon_muted))),
+             _ => None,
+         };
+@@ -220,13 +223,16 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
+             let (fold_id, folded) = (sec.id.clone(), sec.collapsed);
+             hdr = hdr.on_secondary_press(move |s: &mut App, press, tx| {
+                 let mut has_base = false;
++                // Fork: Move to area ▸ for a project's header.
++                let area_menu = project_id.as_deref().map(|pid| move_to_area_menu(s, &server, pid));
+                 let mut menu = if projectless {
+                     has_base = true;
+                     Menu::new(t!("navigation.section.noProject")).item(Item::new("new", t!("command.session.new")))
+-                } else if project_id.is_some() {
++                } else if let Some(area_menu) = area_menu {
+                     has_base = true;
+                     Menu::new(t!("common.moreOptions"))
+                         .item(Item::new("edit", t!("dialog.project.edit.title")))
++                        .submenu("area:move", MOVE_TO_AREA, area_menu)
+                         .separator()
+                         .item(Item::new("close", t!("common.close")))
+                 } else {
+@@ -274,12 +280,40 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
+                                 c.insert(fold_id.clone());
+                             }
+                         }
++                        "area:none" => {
++                            if let Some(id) = &pid {
++                                move_project_to_area(s, &srv, id, None);
++                            }
++                        }
++                        "area:new" => {
++                            if let Some(id) = &pid {
++                                s.open_project_settings(&srv, id, tx);
++                            }
++                        }
++                        to if to.starts_with(AREA_PICK) => {
++                            if let Some(id) = &pid {
++                                move_project_to_area(s, &srv, id, Some(&to[AREA_PICK.len()..]));
++                            }
++                        }
+                         hide if hide.starts_with("hide:") => hide_section(s, unread.iter().chain(read.iter()), hide, tx),
+                         _ => {}
+                     }
+                 });
+             });
+         }
++        // Fork (Tornos): an area header's menu: New project...
++        if let SectionHeading::Area { name } = heading {
++            let area = name.clone();
++            hdr = hdr.on_secondary_press(move |s: &mut App, press, tx| {
++                let area = area.clone();
++                let menu = Menu::new(area.to_uppercase()).item(Item::new("area:new-project", "New project\u{2026}"));
++                popup::open(s, menu, press, tx, move |s: &mut App, picked, tx| {
++                    if picked == Some("area:new-project") {
++                        super::super::new_project::open(s, &area, tx);
++                    }
++                });
++            });
++        }
+         hdr
+     })
+ }
+@@ -303,3 +337,62 @@ fn mark_section_read(s: &mut App, keys: &[(ServerKey, SharedStr)], read: bool) {
+         });
+     }
+ }
++
++/// Fork: the areas always offered in Move to area, before any project uses them: set at build time
++/// (`TORNOS_AREAS`, comma-separated); none by default.
++const FORK_AREAS: &str = match option_env!("TORNOS_AREAS") {
++    Some(x) => x,
++    None => "",
++};
++const MOVE_TO_AREA: &str = "Move to area";
++const AREA_PICK: &str = "area:to:";
++
++/// Fork: project `pid`'s full name on `server` (`Area › Name` or just `Name`).
++fn project_full_name(s: &App, server: &ServerKey, pid: &str) -> Option<String> {
++    let (input, _) = super::super::cached_view(s);
++    input.projects.iter().find(|p| &p.server == server && &*p.id == pid).map(|p| p.name.to_string())
++}
++
++/// Fork: Move to area ▸ — the default areas plus every area a project uses, the current one
++/// checked, then No area and New area… (which opens the project's settings to type the name).
++fn move_to_area_menu(s: &App, server: &ServerKey, pid: &str) -> Menu {
++    let (input, _) = super::super::cached_view(s);
++    let current = project_full_name(s, server, pid).unwrap_or_default();
++    let here = super::super::model::split_area(&current).map(|(a, _)| a.to_owned());
++    let mut areas: Vec<String> = FORK_AREAS.split(',').map(str::trim).filter(|a| !a.is_empty()).map(str::to_owned).collect();
++    for p in input.projects.iter() {
++        if let Some((a, _)) = super::super::model::split_area(&p.name)
++            && !areas.iter().any(|x| x.eq_ignore_ascii_case(a))
++        {
++            areas.push(a.to_owned());
++        }
++    }
++    areas.sort_by(|a, b| rune::text::compare_names(a, b));
++    let mut menu = Menu::new(MOVE_TO_AREA);
++    for a in areas {
++        let on = here.as_deref().is_some_and(|h| h.eq_ignore_ascii_case(&a));
++        menu = menu.item(Item::new(format!("{AREA_PICK}{a}"), a.clone()).radio(on));
++    }
++    menu.separator().item(Item::new("area:none", "No area").radio(here.is_none())).item(Item::new("area:new", "New area\u{2026}"))
++}
++
++/// Fork: renames project `pid` to `Area › Name` (or back to `Name`), keeping its own name.
++/// Only the name changes; the folder and its sessions stay where they are.
++fn move_project_to_area(s: &mut App, server: &ServerKey, pid: &str, area: Option<&str>) {
++    let Some(current) = project_full_name(s, server, pid) else { return };
++    let own = super::super::model::split_area(&current).map_or(current.as_str(), |(_, p)| p).to_owned();
++    let name = match area {
++        Some(a) => format!("{a} \u{203a} {own}"),
++        None => own,
++    };
++    if name == current {
++        return;
++    }
++    <App as opencode_feature_settings::SettingsHost>::spawn_job(
++        s,
++        opencode_feature_settings::SettingsJob::ForServer {
++            server: server.clone(),
++            request: opencode_feature_settings::SettingsRequest::RenameProject { server: server.clone(), id: pid.to_owned(), name },
++        },
++    );
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+index 40363209..282b0a81 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+@@ -9,6 +9,7 @@ pub mod hide;
+ pub mod layout_editor;
+ pub mod list;
+ pub mod model;
++pub mod new_project;
+ pub(crate) mod pin_drag;
+ pub(crate) mod row;
+ pub(crate) mod row_actions;
+@@ -143,6 +144,10 @@ pub struct NavState {
+     pub collapsed: model::Shared<HashSet<String>>,
+     pub subagents: Vec<(String, model::SubagentView)>,
+     pub layout_editor: Option<RowLayout>,
++    /// Fork (Tornos): the New project dialog's area (open while `Some`), its name field and whether it's creating.
++    pub(crate) new_project_area: Option<String>,
++    pub(crate) new_project_edit: rune::TextEdit,
++    pub(crate) new_project_busy: bool,
+     pub(crate) reply_prune_stamp: std::cell::Cell<Option<ReplyPruneStamp>>,
+     pub(crate) session_cache: std::cell::RefCell<source::SessionCache>,
+     pub(crate) deferred_focus: std::cell::RefCell<DeferredFocus>,
+@@ -293,7 +298,7 @@ fn section_rc_bytes(sec: &Rc<model::Section>, seen_bytes: &mut HashSet<usize>) -
+                 .map_or(0, String::capacity)
+                 .saturating_add(name.capacity())
+                 .saturating_add(shelf.as_ref().map_or(0, |l| source::rc_str_bytes(&l.first_uid, seen_bytes))),
+-            model::SectionHeading::Server { name } => name.capacity(),
++            model::SectionHeading::Server { name } | model::SectionHeading::Area { name } => name.capacity(),
+             model::SectionHeading::User { id, name } => id.capacity().saturating_add(name.capacity()),
+             model::SectionHeading::Status(_)
+             | model::SectionHeading::Date(_)
+@@ -443,6 +448,14 @@ impl Feature<App> for NewNavigationFeature {
+                 })
+                 .with_dismiss(layout_editor::close),
+         );
++        builder.register_overlay(
++            OverlayRegistration::<App>::new(new_project::OVERLAY_ID)
++                .with_render(crate::overlays::layer::ACTION_DIALOG, |s, cx| {
++                    let p = &crate::palette::pal(s.dark(cx));
++                    new_project::view(s, p, cx)
++                })
++                .with_dismiss(new_project::close),
++        );
+         builder.schedule(crate::tick::stage::REACT_SHELL, "new_navigation.poll", |s, now, tx| {
+             let mut changed = false;
+             if !tx.input_waiting()
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/model.rs b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
+index 6b257b97..e032f988 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/model.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
+@@ -300,6 +300,8 @@ pub enum SectionHeading {
+     Date(DateSection),
+     Project { server: Option<ServerKey>, project_id: Option<String>, name: String, shelf: Option<RunningLink> },
+     Server { name: String },
++    /// Fork: a primary area over the projects named `Area › Project` (Group by Project).
++    Area { name: String },
+     /// A person's own section (`tabs::sections`), drawn with side tabs' header.
+     User { id: String, name: String },
+     Running,
+@@ -513,6 +515,22 @@ pub struct Section {
+     pub read: Rc<[(ServerKey, SharedStr)]>,
+     /// Running sessions the section holds; a collapsed Running tray says how many.
+     pub running: usize,
++    /// Fork: a project section drawn inside its Area (indented, closer to its siblings).
++    pub nested: bool,
++}
++
++/// Fork: splits a project name `Area › Project` (or `Area / Project`) into the area and the
++/// project's own name. A name without a separator, or with an empty side, has no area.
++pub fn split_area(name: &str) -> Option<(&str, &str)> {
++    for sep in [" \u{203a} ", " / "] {
++        if let Some((area, project)) = name.split_once(sep) {
++            let (area, project) = (area.trim(), project.trim());
++            if !area.is_empty() && !project.is_empty() {
++                return Some((area, project));
++            }
++        }
++    }
++    None
+ }
+ 
+ pub struct ListView {
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/new_project.rs b/packages/desktop/apps/desktop/src/shell/navigation/new_project.rs
+new file mode 100644
+index 00000000..a746e5c0
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/new_project.rs
+@@ -0,0 +1,156 @@
++//! Fork (Tornos): New project in an area. Right-click an area header, name the project, and it is
++//! created on the active server: its folder `<working folder>/<Area>/<Name>`, a first session
++//! there (which registers the folder as a project), and the name `Area › Name`.
++
++use opencode_kernel::AppOverlays as _;
++use opencode_ui::palette::{Elevate as _, Pal, kit};
++use opencode_ui::widgets::{DialogSize, Fit, button, dialog_window, sized_modal};
++use rune::{Cx, El, TextEdit, TextStyle, Tx, col, row, spacer, text};
++use rune_kit::{ButtonVariant, TextInput};
++use serde_json::{Value, json};
++
++use crate::App;
++
++pub const OVERLAY_ID: &str = "dialog.tornos_new_project";
++const INPUT_KEY: &str = "tornos-new-project-input";
++/// As the layout editor's dialog title (`layout_editor::TITLE_FONT`).
++const TITLE_FONT: TextStyle = TextStyle::new(15.0, 500.0).lh(20.0);
++
++pub fn open(s: &mut App, area: &str, tx: &mut Tx) {
++    let st = super::state_mut(s);
++    st.new_project_area = Some(area.to_owned());
++    st.new_project_busy = false;
++    let mut edit = TextEdit::new(String::new());
++    edit.focused = true;
++    st.new_project_edit = edit;
++    s.on_overlay_opened(OVERLAY_ID, None);
++    tx.focus(INPUT_KEY, true);
++}
++
++pub fn close(s: &mut App, _tx: &mut Tx) {
++    let st = super::state_mut(s);
++    st.new_project_area = None;
++    st.new_project_busy = false;
++    s.on_overlay_closed(OVERLAY_ID);
++}
++
++/// Why `name` can't be a project's folder name, if it can't.
++fn invalid(name: &str) -> Option<&'static str> {
++    if name.is_empty() {
++        Some("Type a name")
++    } else if name == "." || name == ".." || name.contains(['/', '\\', '\u{203a}']) {
++        Some("Use a plain name: no slashes or \u{203a}")
++    } else {
++        None
++    }
++}
++
++fn submit(s: &mut App, tx: &mut Tx) {
++    tx.instant();
++    let st = super::state(s);
++    let Some(area) = st.new_project_area.clone() else { return };
++    if st.new_project_busy {
++        return;
++    }
++    let name = st.new_project_edit.text.trim().to_owned();
++    if let Some(why) = invalid(&name) {
++        crate::status_toast::fail(s, why, "");
++        return;
++    }
++    super::state_mut(s).new_project_busy = true;
++    s.job_async(move |srv| async move {
++        let result = create(&srv, &area, &name).await;
++        Box::new(move |s: &mut App, tx: &mut Tx| match result {
++            Ok(full) => {
++                close(s, tx);
++                crate::status_toast::succeed(s, format!("Created {full}"), "");
++            }
++            Err(why) => {
++                super::state_mut(s).new_project_busy = false;
++                crate::status_toast::fail(s, "Couldn't create the project", why);
++            }
++        }) as crate::jobs::Apply
++    });
++}
++
++async fn create(srv: &opencode_kit::client::Server, area: &str, name: &str) -> Result<String, String> {
++    let written = srv
++        .write_at("", &format!("{area}/{name}/.tornos-project"), b"Created by Tornos (New project).\n")
++        .await
++        .map_err(|e| format!("making the folder: {e:?}"))?;
++    let folder = written.rsplit_once(['/', '\\']).map(|(dir, _)| dir.to_owned()).ok_or("the server returned no folder")?;
++    let full = format!("{area} \u{203a} {name}");
++    srv.write("POST", "/api/session", Some(json!({ "title": full, "location": { "directory": folder } })))
++        .await
++        .map_err(|e| format!("starting its first session: {e}"))?;
++    let projects = srv.get("/api/project").await.map_err(|e| format!("listing projects: {e}"))?;
++    let list = match &projects {
++        Value::Array(items) => items.clone(),
++        other => other.get("data").or_else(|| other.get("items")).and_then(Value::as_array).cloned().unwrap_or_default(),
++    };
++    let same = |a: &str| a.trim_end_matches(['/', '\\']) == folder.trim_end_matches(['/', '\\']);
++    let id = list
++        .iter()
++        .find(|p| p.get("canonical").or_else(|| p.get("worktree")).and_then(Value::as_str).is_some_and(same))
++        .and_then(|p| p.get("id").and_then(Value::as_str))
++        .ok_or("the server didn't register the folder as a project")?
++        .to_owned();
++    srv.write("PATCH", &format!("/api/project/{id}"), Some(json!({ "name": full })))
++        .await
++        .map_err(|e| format!("naming it: {e}"))?;
++    Ok(full)
++}
++
++pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
++    let st = super::state(s);
++    let Some(area) = st.new_project_area.as_deref() else { return vec![] };
++    let busy = st.new_project_busy;
++    let k = &kit(p);
++    let title = format!("New project in {}", area.to_uppercase());
++    let input = TextInput::new(&st.new_project_edit)
++        .large()
++        .width(None)
++        .label("Project name".to_owned())
++        .selection_style(p.field_selection)
++        .disabled(busy)
++        .on_edit(|s: &mut App| &mut super::state_mut(s).new_project_edit)
++        .on_submit(|s: &mut App, tx: &mut Tx| submit(s, tx))
++        .build(k)
++        .key(INPUT_KEY);
++    let name = st.new_project_edit.text.trim();
++    let hint = match invalid(name) {
++        Some(why) if !name.is_empty() => why.to_owned(),
++        _ => format!("Folder: {area}/{} on the server", if name.is_empty() { "<name>" } else { name }),
++    };
++    let can_create = !busy && invalid(name).is_none();
++    let cancel_btn = button(opencode_i18n::t!("common.cancel"), ButtonVariant::Ghost)
++        .on_press(|s: &mut App, tx: &mut Tx| close(s, tx))
++        .build(k)
++        .key("tornos-new-project-cancel");
++    let create_btn = button("Create", if busy { ButtonVariant::Loading } else { ButtonVariant::Contrast })
++        .disabled(!can_create)
++        .on_press(|s: &mut App, tx: &mut Tx| submit(s, tx))
++        .build(k)
++        .key("tornos-new-project-create");
++    let card = col()
++        .key("tornos-new-project")
++        .role("dialog")
++        .label(title.clone())
++        .radius(6.0)
++        .fill(p.layer1)
++        .elevate(p.overlay)
++        .clip_soft(0.0)
++        .modal_tx(true, |s: &mut App, tx: &mut Tx| close(s, tx))
++        .child(row().key("tornos-new-project-header").w_full().padding(16.0).child(text(title).font(TITLE_FONT).color(p.text)))
++        .child(
++            col()
++                .key("tornos-new-project-body")
++                .w_full()
++                .px(16.0)
++                .gap(8.0)
++                .child(input)
++                .child(text(hint).font(crate::view::UI_SMALL).color(p.muted)),
++        )
++        .child(row().key("tornos-new-project-footer").w_full().padding(16.0).gap(8.0).child(spacer()).child(cancel_btn).child(create_btn));
++    sized_modal("tornos-new-project", p, DialogSize::Normal, Fit::Content, dialog_window(cx, s.effective_zoom()), card)
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+index 07f2f878..2952d0df 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+@@ -46,11 +46,12 @@ struct Spec {
+     kind: SectionKind,
+     heading: Option<SectionHeading>,
+     entries: SpecEntries,
++    nested: bool,
+ }
+ 
+ impl Spec {
+     fn sessions(id: impl Into<String>, kind: SectionKind, heading: Option<SectionHeading>, entries: Vec<SessionEntry>) -> Self {
+-        Self { id: id.into(), kind, heading, entries: SpecEntries::Sessions(entries) }
++        Self { id: id.into(), kind, heading, entries: SpecEntries::Sessions(entries), nested: false }
+     }
+ }
+ 
+@@ -298,7 +299,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+     let shelf_entries = build_entries(shelf_list, &cmp_started);
+ 
+     let mut specs = vec![
+-        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, entries: SpecEntries::Drafts(draft_rows) },
++        Spec { id: "drafts".into(), kind: SectionKind::Drafts, heading: None, entries: SpecEntries::Drafts(draft_rows), nested: false },
+         Spec::sessions("pinned", SectionKind::Pinned, None, pinned_entries),
+     ];
+ 
+@@ -399,9 +400,44 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+                 })
+                 .collect();
+             ordered.sort_unstable_by(|a, b| a.1.rank.cmp(&b.1.rank).then_with(|| rune::text::compare_names(&a.1.name, &b.1.name)).then_with(|| a.0.cmp(&b.0)));
+-            for (id, b) in ordered {
+-                let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name: b.name, shelf: b.shelf };
+-                specs.push(Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent)));
++            // Fork: projects named `Area › Project` nest under one foldable Area header. Keep each
++            // area's projects together (stable sort by area, or by its own name when it has none;
++            // plain projects before an area of the same name), then emit the area, then them.
++            ordered.sort_by(|a, b| {
++                let key = |b: &ProjectBucket| match super::model::split_area(&b.name) {
++                    Some((area, _)) => (area.to_owned(), true),
++                    None => (b.name.clone(), false),
++                };
++                let (ka, kb) = (key(&a.1), key(&b.1));
++                a.1.rank.cmp(&b.1.rank).then_with(|| rune::text::compare_names(&ka.0, &kb.0)).then_with(|| ka.1.cmp(&kb.1))
++            });
++            let mut it = ordered.into_iter().peekable();
++            while let Some((id, b)) = it.next() {
++                let Some(area) = super::model::split_area(&b.name).map(|(a, _)| a.to_owned()) else {
++                    let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name: b.name, shelf: b.shelf };
++                    specs.push(Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent)));
++                    continue;
++                };
++                let mut members = vec![(id, b)];
++                while let Some(next) = it.next_if(|(_, nb)| super::model::split_area(&nb.name).is_some_and(|(a, _)| a == area)) {
++                    members.push(next);
++                }
++                let area_id = format!("area:{area}");
++                if input.collapsed.contains(&area_id) {
++                    // Folded: the area holds its projects' sessions itself, so it keeps the
++                    // selected row, counts the rest and carries their marks, as any fold does.
++                    let all: Vec<usize> = members.into_iter().flat_map(|(_, b)| b.list).collect();
++                    specs.push(Spec::sessions(area_id, SectionKind::Group, Some(SectionHeading::Area { name: area }), build_entries(all, &cmp_recent)));
++                    continue;
++                }
++                specs.push(Spec::sessions(area_id, SectionKind::Group, Some(SectionHeading::Area { name: area }), Vec::new()));
++                for (id, b) in members {
++                    let name = super::model::split_area(&b.name).map_or_else(|| b.name.clone(), |(_, p)| p.to_owned());
++                    let heading = SectionHeading::Project { server: b.server, project_id: b.project_id, name, shelf: b.shelf };
++                    let mut spec = Spec::sessions(id, SectionKind::Group, Some(heading), build_entries(b.list, &cmp_recent));
++                    spec.nested = true;
++                    specs.push(spec);
++                }
+             }
+         }
+         GroupBy::Server => {
+@@ -462,7 +498,8 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+         .into_iter()
+         .filter_map(|item| {
+             let empty = item.entries.is_empty();
+-            if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. })) {
++            // Fork: an open Area header stays though it holds no rows itself (its projects do).
++            if empty && !matches!(item.heading, Some(SectionHeading::Project { shelf: Some(_), .. }) | Some(SectionHeading::Area { .. })) {
+                 return None;
+             }
+             let mut sec = finish(item, input, &requests, &status_of, &make_session_row);
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
+index 1bf16562..d03857a3 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
+@@ -73,5 +73,5 @@ pub(super) fn finish(
+             (rows, hidden_mark, Rc::from(hidden_sessions), Rc::from(unread), Rc::from(read), running)
+         }
+     };
+-    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running }
++    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running, nested: item.nested }
+ }
+diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs
+index 3e6d5d41..3fba4993 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs
+@@ -166,7 +166,9 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
+     };
+     // List options sit on the first header below the pins; with none, under a plain Sessions
+     // header in the same look.
+-    let options_at = laid.entries.iter().position(|e| matches!(e, Entry::Section(..)));
++    // Fork (Tornos): only on a section that heads the list; otherwise on the Sessions header at the
++    // top (a section further down can be out of sight, and then there's no way back to Recent).
++    let options_at = matches!(laid.entries.first(), Some(Entry::Section(..))).then_some(0);
+     let options_row = options_at.is_none().then(|| {
+         row()
+             .key("sections-options")
+diff --git a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs
+index 28b9c901..d21d8bbd 100644
+--- a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs
++++ b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs
+@@ -27,7 +27,9 @@ const MAX_CHUNK_LINE_BYTES: usize = 4 * 1024;
+ 
+ struct IdleEntry {
+     stream: UpstreamStream,
+-    idle_since: Instant,
++    // Fork (Tornos, fork.39): when the pooled socket stops being reused, from the server's
++    // `Keep-Alive: timeout=N`, so it is dropped before the server closes it.
++    expires_at: Instant,
+ }
+ 
+ struct OriginBucket {
+@@ -78,9 +80,7 @@ impl OriginPool {
+             bucket.last_used = tick;
+             let mut found = None;
+             while let Some(entry) = bucket.idle.pop_back() {
+-                if now.saturating_duration_since(entry.idle_since) < IDLE_POOL_SOCKET_TIMEOUT
+-                    && entry.stream.is_reusable()
+-                {
++                if now < entry.expires_at && entry.stream.is_reusable() {
+                     found = Some(entry.stream);
+                     break;
+                 }
+@@ -98,9 +98,9 @@ impl OriginPool {
+     }
+ 
+     /// Returns a clean idle stream to `origin`'s LIFO pool, evicting LRU origins and oldest
+-    /// per-origin sockets beyond caps.
+-    pub fn release(&self, origin: &str, stream: UpstreamStream) {
+-        if !stream.is_reusable() {
++    /// per-origin sockets beyond caps. `idle_limit` is how long it may wait for reuse.
++    pub fn release(&self, origin: &str, stream: UpstreamStream, idle_limit: Duration) {
++        if !stream.is_reusable() || idle_limit.is_zero() {
+             stream.close_or_reset();
+             return;
+         }
+@@ -135,7 +135,7 @@ impl OriginPool {
+             {
+                 evicted.push(oldest.stream);
+             }
+-            bucket.idle.push_back(IdleEntry { stream, idle_since: Instant::now() });
++            bucket.idle.push_back(IdleEntry { stream, expires_at: Instant::now() + idle_limit });
+         }
+         for s in evicted {
+             s.close_or_reset();
+@@ -216,14 +216,39 @@ pub(super) fn forward_http_pooled(
+         return ForwardOutcome::MidStreamClosed;
+     }
+ 
++    // Fork (Tornos, fork.38): a small body is read whole first, so a request on a stale pooled
++    // socket (the server closed it while idle: Node's 5 s keep-alive, e.g. Open Artifacts' editors)
++    // can be sent again on a fresh one, as Chromium does, instead of answering 502.
++    let body: Option<Vec<u8>> = if content_length > 0 && content_length <= MAX_RETRY_BODY_BYTES {
++        match read_client_body(ctx, client_id, prebuffered, client, content_length, io_abort) {
++            Some(b) => Some(b),
++            None => {
++                stream.close_or_reset();
++                return ForwardOutcome::MidStreamClosed;
++            }
++        }
++    } else {
++        None
++    };
++    let retryable = content_length == 0 || body.is_some();
++    // Fork (Tornos, fork.39): once a request may have reached the server (no response head came
++    // back), only a request that changes nothing is sent again, so a POST never runs twice.
++    let idempotent =
++        ["GET", "HEAD", "OPTIONS", "TRACE"].iter().any(|m| req.method.eq_ignore_ascii_case(m));
++
+     let mut attempt = 0u8;
+     loop {
+         let send_ok = stream.write_all(head.as_bytes(), io_abort).is_ok()
+-            && (content_length == 0
+-                || pump_client_body(ctx, client_id, &stream, prebuffered, client, content_length, io_abort));
++            && match &body {
++                Some(b) => stream.write_all(b, io_abort).is_ok(),
++                None => {
++                    content_length == 0
++                        || pump_client_body(ctx, client_id, &stream, prebuffered, client, content_length, io_abort)
++                }
++            };
+         if !send_ok {
+             stream.close_or_reset();
+-            if from_pool && content_length == 0 && attempt == 0 && ctx.admits() && !io_abort.is_aborted() {
++            if from_pool && retryable && attempt == 0 && ctx.admits() && !io_abort.is_aborted() {
+                 attempt += 1;
+                 from_pool = false;
+                 match ctx.transport.open_stream(target, io_abort) {
+@@ -242,7 +267,13 @@ pub(super) fn forward_http_pooled(
+             Ok(h) => h,
+             Err(msg) => {
+                 stream.close_or_reset();
+-                if from_pool && content_length == 0 && attempt == 0 && ctx.admits() && !io_abort.is_aborted() {
++                if from_pool
++                    && retryable
++                    && idempotent
++                    && attempt == 0
++                    && ctx.admits()
++                    && !io_abort.is_aborted()
++                {
+                     attempt += 1;
+                     from_pool = false;
+                     match ctx.transport.open_stream(target, io_abort) {
+@@ -303,7 +334,7 @@ pub(super) fn forward_http_pooled(
+         let reusable =
+             explicit_framing && !current.upstream_close && reader.buf.is_empty() && stream.is_reusable();
+         if reusable {
+-            ctx.pool.release(&origin, stream);
++            ctx.pool.release(&origin, stream, pooled_idle_limit(current.keep_alive_timeout));
+         } else {
+             stream.close_or_reset();
+         }
+@@ -311,6 +342,50 @@ pub(super) fn forward_http_pooled(
+     }
+ }
+ 
++/// Fork (Tornos, fork.39): how long a socket may sit in the pool. A server that announces
++/// `Keep-Alive: timeout=N` closes idle sockets after N s (Node: 5 s), so stop reusing it 1 s
++/// earlier; a timeout of 1 s or less is not worth pooling.
++fn pooled_idle_limit(server_timeout_secs: Option<u64>) -> Duration {
++    match server_timeout_secs {
++        Some(n) if n <= 1 => Duration::ZERO,
++        Some(n) => Duration::from_secs(n - 1).min(IDLE_POOL_SOCKET_TIMEOUT),
++        None => IDLE_POOL_SOCKET_TIMEOUT,
++    }
++}
++
++/// Fork (Tornos, fork.38): the largest request body read whole so it can be sent again.
++const MAX_RETRY_BODY_BYTES: u64 = 256 * 1024;
++
++/// Fork (Tornos, fork.38): reads the request's whole body (what came with the head, then the
++/// client), or None when the client goes away or the request is cancelled.
++fn read_client_body(
++    ctx: &ProxyCtx,
++    client_id: u64,
++    prebuffered: &[u8],
++    client: &mut TcpStream,
++    content_length: u64,
++    abort: &AbortHandle,
++) -> Option<Vec<u8>> {
++    let want = content_length as usize;
++    let mut body = Vec::with_capacity(want);
++    body.extend_from_slice(&prebuffered[..prebuffered.len().min(want)]);
++    let mut buf = vec![0u8; TUNNEL_CHUNK_BYTES];
++    while body.len() < want {
++        let n = (want - body.len()).min(buf.len());
++        match client.read(&mut buf[..n]) {
++            Ok(0) => return None,
++            Ok(got) => body.extend_from_slice(&buf[..got]),
++            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => {
++                if ctx.is_expired(client_id) || abort.is_aborted() {
++                    return None;
++                }
++            }
++            Err(_) => return None,
++        }
++    }
++    Some(body)
++}
++
+ fn pump_client_body(
+     ctx: &ProxyCtx,
+     client_id: u64,
+@@ -437,6 +512,7 @@ struct ParsedRespHead {
+     chunked: bool,
+     content_length: Option<u64>,
+     upstream_close: bool,
++    keep_alive_timeout: Option<u64>,
+     raw_for_interim: Vec<u8>,
+ }
+ 
+@@ -478,6 +554,7 @@ fn parse_resp_head(raw: Vec<u8>) -> Result<ParsedRespHead, String> {
+     let mut content_length = None;
+     let mut conn_close = false;
+     let mut conn_keep_alive = false;
++    let mut keep_alive_timeout = None;
+     for line in lines {
+         if let Some((k, v)) = line.split_once(':') {
+             let key = k.trim();
+@@ -491,6 +568,15 @@ fn parse_resp_head(raw: Vec<u8>) -> Result<ParsedRespHead, String> {
+                 && let Ok(n) = val.parse::<u64>()
+             {
+                 content_length = Some(n);
++            } else if key.eq_ignore_ascii_case("keep-alive") {
++                keep_alive_timeout = val.split(',').find_map(|p| {
++                    let (k, v) = p.split_once('=')?;
++                    if k.trim().eq_ignore_ascii_case("timeout") {
++                        v.trim().parse::<u64>().ok()
++                    } else {
++                        None
++                    }
++                });
+             } else if key.eq_ignore_ascii_case("connection") {
+                 for tok in val.split(',').map(str::trim) {
+                     if tok.eq_ignore_ascii_case("close") {
+@@ -514,6 +600,7 @@ fn parse_resp_head(raw: Vec<u8>) -> Result<ParsedRespHead, String> {
+         chunked,
+         content_length,
+         upstream_close,
++        keep_alive_timeout,
+         raw_for_interim: raw,
+     })
+ }
+diff --git a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs
+index cc1ffbc9..ea20b057 100644
+--- a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs
++++ b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs
+@@ -74,7 +74,12 @@ fn validate_request_target(
+         })
+     };
+     let url = parsed.ok_or("400 Bad Request")?;
+-    let target = TunnelTarget::parse(&url.host, url.port).ok_or("400 Bad Request")?;
++    // Fork (Tornos, fork.37): a `*.localhost` name (Open Artifacts' editors, `sheets.type.localhost`)
++    // goes to 127.0.0.1, as Chromium resolves it itself. The server may otherwise try only `::1`
++    // (a box's resolver lists it first) and answer 502 when the service listens on IPv4 alone.
++    // The Host header still carries the name (`url.host_header`). Plain `localhost` is left as is.
++    let host = if url.host.to_ascii_lowercase().trim_end_matches('.').ends_with(".localhost") { "127.0.0.1" } else { url.host.as_str() };
++    let target = TunnelTarget::parse(host, url.port).ok_or("400 Bad Request")?;
+     Ok((content_length, url, target))
+ }
+ 
+diff --git a/packages/desktop/crates/opencode-kit/src/client/upload.rs b/packages/desktop/crates/opencode-kit/src/client/upload.rs
+index ebf47660..ab7147e3 100644
+--- a/packages/desktop/crates/opencode-kit/src/client/upload.rs
++++ b/packages/desktop/crates/opencode-kit/src/client/upload.rs
+@@ -66,7 +66,14 @@ impl Server {
+     /// finishes sending is bounded by [`UPLOAD_RESPONSE_TIMEOUT`], and auth/SSO responses
+     /// (`401`/`403`/`302`/HTML login walls) are surfaced distinctly.
+     pub async fn upload(&self, directory: &str, name: &str, body: &mut (dyn Read + Send), size: u64, sent: &mut (dyn FnMut(u64) -> bool + Send)) -> Result<String, UploadError> {
+-        self.upload_inner(directory, name, body, size, sent).await
++        self.upload_inner(directory, name, false, body, size, sent).await
++    }
++
++    /// Fork (Tornos): writes `contents` at `path` (absolute, or relative to `directory`, the
++    /// server's working folder when empty), creating its folders; returns the resolved path.
++    pub async fn write_at(&self, directory: &str, path: &str, contents: &[u8]) -> Result<String, UploadError> {
++        let mut body = std::io::Cursor::new(contents.to_vec());
++        self.upload_inner(directory, path, true, &mut body, contents.len() as u64, &mut |_| true).await
+     }
+ 
+     /// Like [`Server::upload`], attaching `tag` on `wasm32` so [`Server::abort_upload`] cancels
+@@ -74,7 +81,7 @@ impl Server {
+     pub async fn upload_tagged(&self, tag: &str, directory: &str, name: &str, body: &mut (dyn Read + Send), size: u64, sent: &mut (dyn FnMut(u64) -> bool + Send)) -> Result<String, UploadError> {
+         #[cfg(target_arch = "wasm32")]
+         {
+-            let (res, aborted) = ureq_web::with_abort_tag_async(tag, self.upload_inner(directory, name, body, size, sent)).await;
++            let (res, aborted) = ureq_web::with_abort_tag_async(tag, self.upload_inner(directory, name, false, body, size, sent)).await;
+             if aborted {
+                 return Err(UploadError::Aborted);
+             }
+@@ -83,11 +90,11 @@ impl Server {
+         #[cfg(not(target_arch = "wasm32"))]
+         {
+             let _ = tag;
+-            self.upload_inner(directory, name, body, size, sent).await
++            self.upload_inner(directory, name, false, body, size, sent).await
+         }
+     }
+ 
+-    async fn upload_inner(&self, directory: &str, name: &str, body: &mut (dyn Read + Send), size: u64, sent: &mut (dyn FnMut(u64) -> bool + Send)) -> Result<String, UploadError> {
++    async fn upload_inner(&self, directory: &str, name: &str, exact: bool, body: &mut (dyn Read + Send), size: u64, sent: &mut (dyn FnMut(u64) -> bool + Send)) -> Result<String, UploadError> {
+         // What Desktop's request rejects with (`destination.ts:60-64`): its status, or nothing more.
+         let failed = |status: Option<u16>| UploadError::failed(status.map_or_else(|| "Upload failed".to_owned(), |n| format!("Upload failed with status {n}")));
+         let info = self.get("/api/info").await.map_err(|e| match e.kind {
+@@ -97,12 +104,16 @@ impl Server {
+             _ => UploadError::failed(e.to_string()),
+         })?;
+         let tmp = info["paths"]["tmp"].as_str().ok_or_else(|| UploadError::failed("GET /api/info: no paths.tmp"))?;
+-        let target = format!("{}/uploads/{}/{name}", tmp.trim_end_matches('/'), message_id());
+-        let path = format!(
+-            "/api/experimental/fs/write?location%5Bdirectory%5D={}&path={}",
+-            encode_component(directory),
+-            encode_component(&target)
+-        );
++        let target = if exact { name.to_owned() } else { format!("{}/uploads/{}/{name}", tmp.trim_end_matches('/'), message_id()) };
++        let path = if directory.is_empty() {
++            format!("/api/experimental/fs/write?path={}", encode_component(&target))
++        } else {
++            format!(
++                "/api/experimental/fs/write?location%5Bdirectory%5D={}&path={}",
++                encode_component(directory),
++                encode_component(&target)
++            )
++        };
+         let agent = self.agent();
+         #[cfg(target_arch = "wasm32")]
+         let timeout = Some(UPLOAD_RESPONSE_TIMEOUT);
+diff --git a/packages/desktop/features/settings/src/new_navigation.rs b/packages/desktop/features/settings/src/new_navigation.rs
+index 2f6904bf..866e94fb 100644
+--- a/packages/desktop/features/settings/src/new_navigation.rs
++++ b/packages/desktop/features/settings/src/new_navigation.rs
+@@ -34,14 +34,20 @@ named_enum! {
+ }
+ 
+ impl GroupBy {
+-    /// The Group by choices the sidebar offers: status, or no grouping.
+-    pub fn for_servers(_servers: usize) -> Vec<Self> {
+-        vec![Self::None, Self::Status]
++    /// The Group by choices the sidebar offers. Fork: every grouping the list view supports;
++    /// Server only once more than one server is connected.
++    pub fn for_servers(servers: usize) -> Vec<Self> {
++        let mut v = vec![Self::None, Self::Status, Self::Project, Self::Date];
++        if servers > 1 {
++            v.push(Self::Server);
++        }
++        v
+     }
+ 
+-    /// Grouping the list uses: only Status groups; any other saved choice reads as None.
+-    pub fn effective(self, _servers: usize) -> Self {
+-        if self == Self::Status { Self::Status } else { Self::None }
++    /// Grouping the list uses. Fork: the saved choice, except Server falls back to Project
++    /// while only one server is connected.
++    pub fn effective(self, servers: usize) -> Self {
++        if self == Self::Server && servers <= 1 { Self::Project } else { self }
+     }
+ }
+ 

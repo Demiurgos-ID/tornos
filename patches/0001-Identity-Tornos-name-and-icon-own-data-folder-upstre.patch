@@ -1,5 +1,147 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tornos <tornos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 05:54:14 +0000
+Subject: [PATCH 1/6] Identity: Tornos name and icon, own data folder, upstream
+ auto-update off
+
+---
+ .../apps/desktop/src/shell/view/splash.rs     |  21 ++--
+ .../apps/desktop/src/workspace/system/dirs.rs |   5 +
+ .../opencode-i18n/locales/official/am.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ar.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/az.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/bg.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/bn.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/br.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/bs.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ca.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/cs.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/da.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/de.json    |  56 ++++-----
+ .../opencode-i18n/locales/official/dv.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/dz.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/el.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/en.json    | 106 +++++++++---------
+ .../opencode-i18n/locales/official/es.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/et.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/fa.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/fi.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/fo.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/fr.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/he.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/hi.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/hr.json    |  44 ++++----
+ .../opencode-i18n/locales/official/hu.json    |  46 ++++----
+ .../opencode-i18n/locales/official/hy.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/id.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/is.json    |  44 ++++----
+ .../opencode-i18n/locales/official/it.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ja.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ka.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/km.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ko.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/lo.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/lt.json    |  44 ++++----
+ .../opencode-i18n/locales/official/lv.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/mk.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/mn.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ms.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/my.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ne.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/nl.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/no.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/pa.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/pl.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ro.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/ru.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/si.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/sk.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/sl.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/sq.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/sr.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/sv.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/tg.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/th.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/tk.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/tr.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/uk.json    |  56 ++++-----
+ .../opencode-i18n/locales/official/ur.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/uz.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/vi.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/zh.json    |  54 ++++-----
+ .../opencode-i18n/locales/official/zht.json   |  54 ++++-----
+ .../crates/opencode-i18n/locales/rune/am.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ar.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/az.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/bg.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/bn.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/br.json |  42 +++----
+ .../crates/opencode-i18n/locales/rune/bs.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ca.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/cs.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/da.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/de.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/dv.json |  14 +--
+ .../crates/opencode-i18n/locales/rune/dz.json |  14 +--
+ .../crates/opencode-i18n/locales/rune/el.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/en.json |  46 ++++----
+ .../crates/opencode-i18n/locales/rune/es.json |  36 +++---
+ .../crates/opencode-i18n/locales/rune/et.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/fa.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/fi.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/fo.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/fr.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/he.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/hi.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/hr.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/hu.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/hy.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/id.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/is.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/it.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ja.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ka.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/km.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ko.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/lo.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/lt.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/lv.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/mk.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/mn.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ms.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/my.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ne.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/nl.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/no.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/pa.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/pl.json |  28 ++---
+ .../crates/opencode-i18n/locales/rune/ro.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ru.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/si.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/sk.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/sl.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/sq.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/sr.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/sv.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/tg.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/th.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/tk.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/tr.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/uk.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/ur.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/uz.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/vi.json |  26 ++---
+ .../crates/opencode-i18n/locales/rune/zh.json |  40 +++----
+ .../opencode-i18n/locales/rune/zht.json       |  26 ++---
+ .../desktop/crates/project-icon/src/lib.rs    |  15 ++-
+ packages/desktop/features/egg/src/draw.rs     |  21 ++--
+ .../desktop/features/egg/src/lodger/mod.rs    |   3 +-
+ packages/desktop/features/egg/src/view.rs     |  21 ++--
+ .../desktop/features/updater/src/config.rs    |   3 +-
+ 133 files changed, 2605 insertions(+), 2580 deletions(-)
+
 diff --git a/packages/desktop/apps/desktop/src/shell/view/splash.rs b/packages/desktop/apps/desktop/src/shell/view/splash.rs
-index ce9374f..bf361a4 100644
+index ce9374f3..bf361a49 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/splash.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/splash.rs
 @@ -42,19 +42,18 @@ const WORDMARK_VIEW_H: f32 = 42.0;
@@ -32,8 +174,24 @@ index ce9374f..bf361a4 100644
      PARSED.get_or_init(|| std::array::from_fn(|i| Path::from_svg(WORDMARK_PATHS[i])))
  }
  
+diff --git a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+index da25ff40..f917da45 100644
+--- a/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
++++ b/packages/desktop/apps/desktop/src/workspace/system/dirs.rs
+@@ -63,6 +63,11 @@ fn pr_id() -> String {
+         Some(n) if !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()) => format!("{APP_ID}.pr-{n}"),
+         // Stable and beta are apps of their own beside dev's (`win_install::side_by_side`), each
+         // with its own `userData` as OpenCode Desktop's channels have; dev keeps `rune-opencode`.
++        // Fork: a fork build keeps folders of its own (`rune-opencode.<fork id>`), so it runs
++        // beside the official app with its own settings and single-instance lock.
++        _ if option_env!("OPENCODE_FORK_ID").is_some_and(|f| !f.is_empty() && f.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')) => {
++            format!("{APP_ID}.{}", option_env!("OPENCODE_FORK_ID").unwrap_or_default())
++        }
+         _ => match option_env!("OPENCODE_RUNE_BUILD_CHANNEL") {
+             Some(c @ ("stable" | "beta")) => format!("{APP_ID}.{c}"),
+             _ => APP_ID.to_owned(),
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/am.json b/packages/desktop/crates/opencode-i18n/locales/official/am.json
-index 4024048..a04fcf1 100644
+index 40240483..a04fcf15 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/am.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/am.json
 @@ -156,22 +156,22 @@
@@ -199,7 +357,7 @@ index 4024048..a04fcf1 100644
    "voice.captions.hide": "መግለጫ ጽሑፎችን ደብቅ",
    "voice.captions.show": "መግለጫ ጽሑፎችን አሳይ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ar.json b/packages/desktop/crates/opencode-i18n/locales/official/ar.json
-index 17865e2..da3c705 100644
+index 17865e26..da3c7053 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ar.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ar.json
 @@ -156,22 +156,22 @@
@@ -365,7 +523,7 @@ index 17865e2..da3c705 100644
    "voice.captions.hide": "إخفاء التسميات التوضيحية",
    "voice.captions.show": "إظهار التسميات التوضيحية",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/az.json b/packages/desktop/crates/opencode-i18n/locales/official/az.json
-index 4c27b90..b878bb1 100644
+index 4c27b90f..b878bb14 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/az.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/az.json
 @@ -156,22 +156,22 @@
@@ -531,7 +689,7 @@ index 4c27b90..b878bb1 100644
    "voice.captions.hide": "Altyazıları gizlət",
    "voice.captions.show": "Altyazıları göstər",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/bg.json b/packages/desktop/crates/opencode-i18n/locales/official/bg.json
-index 06a3321..7634beb 100644
+index 06a33211..7634bebe 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/bg.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/bg.json
 @@ -156,22 +156,22 @@
@@ -697,7 +855,7 @@ index 06a3321..7634beb 100644
    "voice.captions.hide": "Скриване на субтитри",
    "voice.captions.show": "Показване на субтитри",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/bn.json b/packages/desktop/crates/opencode-i18n/locales/official/bn.json
-index 154e39d..10567ac 100644
+index 154e39db..10567ac4 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/bn.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/bn.json
 @@ -156,22 +156,22 @@
@@ -863,7 +1021,7 @@ index 154e39d..10567ac 100644
    "voice.captions.hide": "ক্যাপশন লুকান",
    "voice.captions.show": "ক্যাপশন দেখান",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/br.json b/packages/desktop/crates/opencode-i18n/locales/official/br.json
-index 49d7670..f44c06a 100644
+index 49d7670d..f44c06a5 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/br.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/br.json
 @@ -156,22 +156,22 @@
@@ -1029,7 +1187,7 @@ index 49d7670..f44c06a 100644
    "voice.captions.hide": "Ocultar legendas",
    "voice.captions.show": "Mostrar legendas",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/bs.json b/packages/desktop/crates/opencode-i18n/locales/official/bs.json
-index 4c38efc..f1e51e1 100644
+index 4c38efc5..f1e51e16 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/bs.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/bs.json
 @@ -156,22 +156,22 @@
@@ -1195,7 +1353,7 @@ index 4c38efc..f1e51e1 100644
    "voice.captions.hide": "Sakrij titlove",
    "voice.captions.show": "Prikaži titlove",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ca.json b/packages/desktop/crates/opencode-i18n/locales/official/ca.json
-index 98321b8..ff4dd20 100644
+index 98321b81..ff4dd20e 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ca.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ca.json
 @@ -156,22 +156,22 @@
@@ -1361,7 +1519,7 @@ index 98321b8..ff4dd20 100644
    "voice.captions.hide": "Amaga els subtítols",
    "voice.captions.show": "Mostra els subtítols",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/cs.json b/packages/desktop/crates/opencode-i18n/locales/official/cs.json
-index 80dc402..e6485c6 100644
+index 80dc4027..e6485c68 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/cs.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/cs.json
 @@ -156,22 +156,22 @@
@@ -1527,7 +1685,7 @@ index 80dc402..e6485c6 100644
    "voice.captions.hide": "Skrýt titulky",
    "voice.captions.show": "Zobrazit titulky",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/da.json b/packages/desktop/crates/opencode-i18n/locales/official/da.json
-index ff4ac0f..9c2241a 100644
+index ff4ac0fa..9c2241ab 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/da.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/da.json
 @@ -156,22 +156,22 @@
@@ -1693,7 +1851,7 @@ index ff4ac0f..9c2241a 100644
    "voice.captions.hide": "Skjul undertekster",
    "voice.captions.show": "Vis undertekster",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/de.json b/packages/desktop/crates/opencode-i18n/locales/official/de.json
-index 7c0dc9f..20d8750 100644
+index 7c0dc9fc..20d87502 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/de.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/de.json
 @@ -156,22 +156,22 @@
@@ -1868,7 +2026,7 @@ index 7c0dc9f..20d8750 100644
    "voice.captions.hide": "Untertitel ausblenden",
    "voice.captions.show": "Untertitel anzeigen",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/dv.json b/packages/desktop/crates/opencode-i18n/locales/official/dv.json
-index 3862c10..508ca8e 100644
+index 3862c102..508ca8e1 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/dv.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/dv.json
 @@ -156,22 +156,22 @@
@@ -2034,7 +2192,7 @@ index 3862c10..508ca8e 100644
    "voice.captions.hide": "ކެޕްޝަންތައް ފޮރުވާ",
    "voice.captions.show": "ކެޕްޝަންތައް ދައްކާ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/dz.json b/packages/desktop/crates/opencode-i18n/locales/official/dz.json
-index 91fb725..117dbf3 100644
+index 91fb7255..117dbf36 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/dz.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/dz.json
 @@ -156,22 +156,22 @@
@@ -2200,7 +2358,7 @@ index 91fb725..117dbf3 100644
    "voice.captions.hide": "ཡིག་བཀོད་སྦ་བཞག",
    "voice.captions.show": "ཡིག་བཀོད་སྟོན།",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/el.json b/packages/desktop/crates/opencode-i18n/locales/official/el.json
-index 24ce383..7515f43 100644
+index 24ce383f..7515f43e 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/el.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/el.json
 @@ -156,22 +156,22 @@
@@ -2366,7 +2524,7 @@ index 24ce383..7515f43 100644
    "voice.captions.hide": "Απόκρυψη υποτίτλων",
    "voice.captions.show": "Εμφάνιση υποτίτλων",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/en.json b/packages/desktop/crates/opencode-i18n/locales/official/en.json
-index 036bb50..5b007cc 100644
+index 036bb502..5b007ccc 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/en.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/en.json
 @@ -239,39 +239,39 @@
@@ -2703,7 +2861,7 @@ index 036bb50..5b007cc 100644
    "voice.captions.hide": "Hide captions",
    "voice.captions.show": "Show captions",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/es.json b/packages/desktop/crates/opencode-i18n/locales/official/es.json
-index 918bf87..414686f 100644
+index 918bf87a..414686f5 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/es.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/es.json
 @@ -156,22 +156,22 @@
@@ -2869,7 +3027,7 @@ index 918bf87..414686f 100644
    "voice.captions.hide": "Ocultar subtítulos",
    "voice.captions.show": "Mostrar subtítulos",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/et.json b/packages/desktop/crates/opencode-i18n/locales/official/et.json
-index 782aaba..c29221c 100644
+index 782aabad..c29221ca 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/et.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/et.json
 @@ -156,22 +156,22 @@
@@ -3035,7 +3193,7 @@ index 782aaba..c29221c 100644
    "voice.captions.hide": "Peida subtiitrid",
    "voice.captions.show": "Näita subtiitreid",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/fa.json b/packages/desktop/crates/opencode-i18n/locales/official/fa.json
-index ab5a2f7..09afc8a 100644
+index ab5a2f7d..09afc8a4 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/fa.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/fa.json
 @@ -156,22 +156,22 @@
@@ -3201,7 +3359,7 @@ index ab5a2f7..09afc8a 100644
    "voice.captions.hide": "پنهان کردن زیرنویس",
    "voice.captions.show": "نمایش زیرنویس",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/fi.json b/packages/desktop/crates/opencode-i18n/locales/official/fi.json
-index e9392b0..6fb367a 100644
+index e9392b05..6fb367a1 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/fi.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/fi.json
 @@ -156,22 +156,22 @@
@@ -3367,7 +3525,7 @@ index e9392b0..6fb367a 100644
    "voice.captions.hide": "Piilota tekstitys",
    "voice.captions.show": "Näytä tekstitys",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/fo.json b/packages/desktop/crates/opencode-i18n/locales/official/fo.json
-index 6cf72d2..ea0602c 100644
+index 6cf72d27..ea0602c1 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/fo.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/fo.json
 @@ -156,22 +156,22 @@
@@ -3533,7 +3691,7 @@ index 6cf72d2..ea0602c 100644
    "voice.captions.hide": "Fjal undirtekstir",
    "voice.captions.show": "Vís undirtekstir",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/fr.json b/packages/desktop/crates/opencode-i18n/locales/official/fr.json
-index 75ff8b5..fc3acd0 100644
+index 75ff8b50..fc3acd0a 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/fr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/fr.json
 @@ -156,22 +156,22 @@
@@ -3699,7 +3857,7 @@ index 75ff8b5..fc3acd0 100644
    "voice.captions.hide": "Masquer les sous-titres",
    "voice.captions.show": "Afficher les sous-titres",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/he.json b/packages/desktop/crates/opencode-i18n/locales/official/he.json
-index 4455bb2..35939eb 100644
+index 4455bb25..35939eb7 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/he.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/he.json
 @@ -156,22 +156,22 @@
@@ -3865,7 +4023,7 @@ index 4455bb2..35939eb 100644
    "voice.captions.hide": "הסתר כתוביות",
    "voice.captions.show": "הצג כתוביות",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/hi.json b/packages/desktop/crates/opencode-i18n/locales/official/hi.json
-index c127f4c..33f8646 100644
+index c127f4c9..33f8646f 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/hi.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/hi.json
 @@ -156,22 +156,22 @@
@@ -4031,7 +4189,7 @@ index c127f4c..33f8646 100644
    "voice.captions.hide": "कैप्शन छिपाएँ",
    "voice.captions.show": "कैप्शन दिखाएँ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/hr.json b/packages/desktop/crates/opencode-i18n/locales/official/hr.json
-index 2ac81bb..b9ed4c1 100644
+index 2ac81bb7..b9ed4c15 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/hr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/hr.json
 @@ -165,14 +165,14 @@
@@ -4181,7 +4339,7 @@ index 2ac81bb..b9ed4c1 100644
    "voice.captions.hide": "Sakrij titlove",
    "voice.captions.show": "Prikaži titlove",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/hu.json b/packages/desktop/crates/opencode-i18n/locales/official/hu.json
-index 36833c3..28d2b73 100644
+index 36833c32..28d2b736 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/hu.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/hu.json
 @@ -165,14 +165,14 @@
@@ -4340,7 +4498,7 @@ index 36833c3..28d2b73 100644
    "voice.captions.hide": "Feliratok elrejtése",
    "voice.captions.show": "Feliratok megjelenítése",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/hy.json b/packages/desktop/crates/opencode-i18n/locales/official/hy.json
-index 8c55fa2..2265bdb 100644
+index 8c55fa22..2265bdb4 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/hy.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/hy.json
 @@ -156,22 +156,22 @@
@@ -4506,7 +4664,7 @@ index 8c55fa2..2265bdb 100644
    "voice.captions.hide": "Թաքցնել ենթագրերը",
    "voice.captions.show": "Ցույց տալ ենթագրերը",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/id.json b/packages/desktop/crates/opencode-i18n/locales/official/id.json
-index b86a224..f83e33b 100644
+index b86a224d..f83e33b5 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/id.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/id.json
 @@ -156,22 +156,22 @@
@@ -4672,7 +4830,7 @@ index b86a224..f83e33b 100644
    "voice.captions.hide": "Sembunyikan teks",
    "voice.captions.show": "Tampilkan teks",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/is.json b/packages/desktop/crates/opencode-i18n/locales/official/is.json
-index 141999e..ccbd9e3 100644
+index 141999e9..ccbd9e32 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/is.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/is.json
 @@ -165,14 +165,14 @@
@@ -4822,7 +4980,7 @@ index 141999e..ccbd9e3 100644
    "voice.captions.hide": "Fela skjátexta",
    "voice.captions.show": "Sýna skjátexta",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/it.json b/packages/desktop/crates/opencode-i18n/locales/official/it.json
-index 60c6127..6e93cc1 100644
+index 60c6127d..6e93cc11 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/it.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/it.json
 @@ -156,22 +156,22 @@
@@ -4988,7 +5146,7 @@ index 60c6127..6e93cc1 100644
    "voice.captions.hide": "Nascondi sottotitoli",
    "voice.captions.show": "Mostra sottotitoli",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ja.json b/packages/desktop/crates/opencode-i18n/locales/official/ja.json
-index c0ea239..95b48c9 100644
+index c0ea2391..95b48c96 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ja.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ja.json
 @@ -156,22 +156,22 @@
@@ -5154,7 +5312,7 @@ index c0ea239..95b48c9 100644
    "voice.captions.hide": "字幕を非表示",
    "voice.captions.show": "字幕を表示",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ka.json b/packages/desktop/crates/opencode-i18n/locales/official/ka.json
-index 6e8f61a..7ce455e 100644
+index 6e8f61a8..7ce455ea 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ka.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ka.json
 @@ -156,22 +156,22 @@
@@ -5320,7 +5478,7 @@ index 6e8f61a..7ce455e 100644
    "voice.captions.hide": "სუბტიტრების დამალვა",
    "voice.captions.show": "სუბტიტრების ჩვენება",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/km.json b/packages/desktop/crates/opencode-i18n/locales/official/km.json
-index 0381e07..c42845e 100644
+index 0381e07e..c42845eb 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/km.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/km.json
 @@ -156,22 +156,22 @@
@@ -5486,7 +5644,7 @@ index 0381e07..c42845e 100644
    "voice.captions.hide": "លាក់អក្សររត់",
    "voice.captions.show": "បង្ហាញអក្សររត់",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ko.json b/packages/desktop/crates/opencode-i18n/locales/official/ko.json
-index 7880a89..741a307 100644
+index 7880a89c..741a3077 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ko.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ko.json
 @@ -156,22 +156,22 @@
@@ -5652,7 +5810,7 @@ index 7880a89..741a307 100644
    "voice.captions.hide": "자막 숨기기",
    "voice.captions.show": "자막 표시",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/lo.json b/packages/desktop/crates/opencode-i18n/locales/official/lo.json
-index c70d9cf..e39c2fd 100644
+index c70d9cf3..e39c2fd4 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/lo.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/lo.json
 @@ -156,22 +156,22 @@
@@ -5818,7 +5976,7 @@ index c70d9cf..e39c2fd 100644
    "voice.captions.hide": "ເຊື່ອງຄຳບັນຍາຍ",
    "voice.captions.show": "ສະແດງຄຳບັນຍາຍ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/lt.json b/packages/desktop/crates/opencode-i18n/locales/official/lt.json
-index f37f579..b5a16b9 100644
+index f37f5793..b5a16b91 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/lt.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/lt.json
 @@ -165,14 +165,14 @@
@@ -5968,7 +6126,7 @@ index f37f579..b5a16b9 100644
    "voice.captions.hide": "Slėpti subtitrus",
    "voice.captions.show": "Rodyti subtitrus",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/lv.json b/packages/desktop/crates/opencode-i18n/locales/official/lv.json
-index d1c9234..28ae9dd 100644
+index d1c9234e..28ae9ddb 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/lv.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/lv.json
 @@ -156,22 +156,22 @@
@@ -6134,7 +6292,7 @@ index d1c9234..28ae9dd 100644
    "voice.captions.hide": "Slēpt subtitrus",
    "voice.captions.show": "Rādīt subtitrus",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/mk.json b/packages/desktop/crates/opencode-i18n/locales/official/mk.json
-index 8b169f5..c598549 100644
+index 8b169f51..c5985495 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/mk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/mk.json
 @@ -156,22 +156,22 @@
@@ -6300,7 +6458,7 @@ index 8b169f5..c598549 100644
    "voice.captions.hide": "Скриј титлови",
    "voice.captions.show": "Прикажи титлови",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/mn.json b/packages/desktop/crates/opencode-i18n/locales/official/mn.json
-index c59c1b1..cc98795 100644
+index c59c1b17..cc987950 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/mn.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/mn.json
 @@ -156,22 +156,22 @@
@@ -6466,7 +6624,7 @@ index c59c1b1..cc98795 100644
    "voice.captions.hide": "Хадмал нуух",
    "voice.captions.show": "Хадмал харуулах",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ms.json b/packages/desktop/crates/opencode-i18n/locales/official/ms.json
-index 89ef837..48cab2b 100644
+index 89ef837c..48cab2bc 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ms.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ms.json
 @@ -156,22 +156,22 @@
@@ -6632,7 +6790,7 @@ index 89ef837..48cab2b 100644
    "voice.captions.hide": "Sembunyikan sari kata",
    "voice.captions.show": "Tunjukkan sari kata",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/my.json b/packages/desktop/crates/opencode-i18n/locales/official/my.json
-index 54839dd..5afeb76 100644
+index 54839dde..5afeb767 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/my.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/my.json
 @@ -156,22 +156,22 @@
@@ -6798,7 +6956,7 @@ index 54839dd..5afeb76 100644
    "voice.captions.hide": "စာတန်းထိုး ဖျောက်ရန်",
    "voice.captions.show": "စာတန်းထိုး ပြရန်",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ne.json b/packages/desktop/crates/opencode-i18n/locales/official/ne.json
-index 3e33526..78b7ffe 100644
+index 3e335260..78b7ffe5 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ne.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ne.json
 @@ -156,22 +156,22 @@
@@ -6964,7 +7122,7 @@ index 3e33526..78b7ffe 100644
    "voice.captions.hide": "क्याप्सन लुकाउनुहोस्",
    "voice.captions.show": "क्याप्सन देखाउनुहोस्",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/nl.json b/packages/desktop/crates/opencode-i18n/locales/official/nl.json
-index a7400c7..47a4c0f 100644
+index a7400c7b..47a4c0f6 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/nl.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/nl.json
 @@ -156,22 +156,22 @@
@@ -7130,7 +7288,7 @@ index a7400c7..47a4c0f 100644
    "voice.captions.hide": "Ondertiteling verbergen",
    "voice.captions.show": "Ondertiteling tonen",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/no.json b/packages/desktop/crates/opencode-i18n/locales/official/no.json
-index b375e92..96744ab 100644
+index b375e921..96744ab6 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/no.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/no.json
 @@ -156,22 +156,22 @@
@@ -7296,7 +7454,7 @@ index b375e92..96744ab 100644
    "voice.captions.hide": "Skjul teksting",
    "voice.captions.show": "Vis teksting",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/pa.json b/packages/desktop/crates/opencode-i18n/locales/official/pa.json
-index 246ddbf..e9c7f43 100644
+index 246ddbfa..e9c7f437 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/pa.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/pa.json
 @@ -156,22 +156,22 @@
@@ -7462,7 +7620,7 @@ index 246ddbf..e9c7f43 100644
    "voice.captions.hide": "کیپشن لُکاؤ",
    "voice.captions.show": "کیپشن وکھاؤ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/pl.json b/packages/desktop/crates/opencode-i18n/locales/official/pl.json
-index 07c7876..0d79f8c 100644
+index 07c78761..0d79f8c7 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/pl.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/pl.json
 @@ -156,22 +156,22 @@
@@ -7628,7 +7786,7 @@ index 07c7876..0d79f8c 100644
    "voice.captions.hide": "Ukryj napisy",
    "voice.captions.show": "Pokaż napisy",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ro.json b/packages/desktop/crates/opencode-i18n/locales/official/ro.json
-index c06cea4..82c3d41 100644
+index c06cea4e..82c3d41a 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ro.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ro.json
 @@ -156,22 +156,22 @@
@@ -7794,7 +7952,7 @@ index c06cea4..82c3d41 100644
    "voice.captions.hide": "Ascunde subtitrările",
    "voice.captions.show": "Afișează subtitrările",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ru.json b/packages/desktop/crates/opencode-i18n/locales/official/ru.json
-index 7fc30c7..d5c5a84 100644
+index 7fc30c7e..d5c5a843 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ru.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ru.json
 @@ -156,22 +156,22 @@
@@ -7960,7 +8118,7 @@ index 7fc30c7..d5c5a84 100644
    "voice.captions.hide": "Скрыть субтитры",
    "voice.captions.show": "Показать субтитры",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/si.json b/packages/desktop/crates/opencode-i18n/locales/official/si.json
-index e4f0485..5870835 100644
+index e4f0485d..5870835d 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/si.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/si.json
 @@ -156,22 +156,22 @@
@@ -8126,7 +8284,7 @@ index e4f0485..5870835 100644
    "voice.captions.hide": "උපසිරැසි සඟවන්න",
    "voice.captions.show": "උපසිරැසි පෙන්වන්න",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/sk.json b/packages/desktop/crates/opencode-i18n/locales/official/sk.json
-index eabdf21..67f17a8 100644
+index eabdf215..67f17a82 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/sk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/sk.json
 @@ -156,22 +156,22 @@
@@ -8292,7 +8450,7 @@ index eabdf21..67f17a8 100644
    "voice.captions.hide": "Skryť titulky",
    "voice.captions.show": "Zobraziť titulky",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/sl.json b/packages/desktop/crates/opencode-i18n/locales/official/sl.json
-index 76ab47f..8b1f0af 100644
+index 76ab47f9..8b1f0af9 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/sl.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/sl.json
 @@ -156,22 +156,22 @@
@@ -8458,7 +8616,7 @@ index 76ab47f..8b1f0af 100644
    "voice.captions.hide": "Skrij podnapise",
    "voice.captions.show": "Pokaži podnapise",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/sq.json b/packages/desktop/crates/opencode-i18n/locales/official/sq.json
-index 104b8b8..934411d 100644
+index 104b8b87..934411d0 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/sq.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/sq.json
 @@ -156,22 +156,22 @@
@@ -8624,7 +8782,7 @@ index 104b8b8..934411d 100644
    "voice.captions.hide": "Fshih titrat",
    "voice.captions.show": "Shfaq titrat",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/sr.json b/packages/desktop/crates/opencode-i18n/locales/official/sr.json
-index cc0c936..a3423d5 100644
+index cc0c936e..a3423d58 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/sr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/sr.json
 @@ -156,22 +156,22 @@
@@ -8790,7 +8948,7 @@ index cc0c936..a3423d5 100644
    "voice.captions.hide": "Сакриј титлове",
    "voice.captions.show": "Прикажи титлове",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/sv.json b/packages/desktop/crates/opencode-i18n/locales/official/sv.json
-index 3a4bcb9..fb4d075 100644
+index 3a4bcb9f..fb4d0759 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/sv.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/sv.json
 @@ -156,22 +156,22 @@
@@ -8956,7 +9114,7 @@ index 3a4bcb9..fb4d075 100644
    "voice.captions.hide": "Dölj textning",
    "voice.captions.show": "Visa textning",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/tg.json b/packages/desktop/crates/opencode-i18n/locales/official/tg.json
-index f3a22b6..81b71ef 100644
+index f3a22b6a..81b71efe 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/tg.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/tg.json
 @@ -156,22 +156,22 @@
@@ -9122,7 +9280,7 @@ index f3a22b6..81b71ef 100644
    "voice.captions.hide": "Пинҳон кардани субтитрҳо",
    "voice.captions.show": "Нишон додани субтитрҳо",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/th.json b/packages/desktop/crates/opencode-i18n/locales/official/th.json
-index bebce08..0327168 100644
+index bebce088..03271689 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/th.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/th.json
 @@ -156,22 +156,22 @@
@@ -9288,7 +9446,7 @@ index bebce08..0327168 100644
    "voice.captions.hide": "ซ่อนคำบรรยาย",
    "voice.captions.show": "แสดงคำบรรยาย",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/tk.json b/packages/desktop/crates/opencode-i18n/locales/official/tk.json
-index 9692eb7..d7a9024 100644
+index 9692eb7e..d7a9024a 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/tk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/tk.json
 @@ -156,22 +156,22 @@
@@ -9454,7 +9612,7 @@ index 9692eb7..d7a9024 100644
    "voice.captions.hide": "Subtitrleri gizle",
    "voice.captions.show": "Subtitrleri görkez",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/tr.json b/packages/desktop/crates/opencode-i18n/locales/official/tr.json
-index 8875e8d..bba3c73 100644
+index 8875e8d3..bba3c73c 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/tr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/tr.json
 @@ -156,22 +156,22 @@
@@ -9620,7 +9778,7 @@ index 8875e8d..bba3c73 100644
    "voice.captions.hide": "Altyazıları gizle",
    "voice.captions.show": "Altyazıları göster",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/uk.json b/packages/desktop/crates/opencode-i18n/locales/official/uk.json
-index cfccaa2..0a0dc1c 100644
+index cfccaa21..0a0dc1cd 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/uk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/uk.json
 @@ -156,22 +156,22 @@
@@ -9795,7 +9953,7 @@ index cfccaa2..0a0dc1c 100644
    "voice.captions.hide": "Приховати субтитри",
    "voice.captions.show": "Показати субтитри",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/ur.json b/packages/desktop/crates/opencode-i18n/locales/official/ur.json
-index c17d5b8..b07202e 100644
+index c17d5b8f..b07202ee 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/ur.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/ur.json
 @@ -156,22 +156,22 @@
@@ -9961,7 +10119,7 @@ index c17d5b8..b07202e 100644
    "voice.captions.hide": "کیپشنز چھپائیں",
    "voice.captions.show": "کیپشنز دکھائیں",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/uz.json b/packages/desktop/crates/opencode-i18n/locales/official/uz.json
-index 04a69a2..11c0724 100644
+index 04a69a23..11c07247 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/uz.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/uz.json
 @@ -156,22 +156,22 @@
@@ -10127,7 +10285,7 @@ index 04a69a2..11c0724 100644
    "voice.captions.hide": "Subtitrlarni yashirish",
    "voice.captions.show": "Subtitrlarni ko‘rsatish",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/vi.json b/packages/desktop/crates/opencode-i18n/locales/official/vi.json
-index 0570b2e..cab3a19 100644
+index 0570b2ed..cab3a194 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/vi.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/vi.json
 @@ -156,22 +156,22 @@
@@ -10293,7 +10451,7 @@ index 0570b2e..cab3a19 100644
    "voice.captions.hide": "Ẩn phụ đề",
    "voice.captions.show": "Hiện phụ đề",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/zh.json b/packages/desktop/crates/opencode-i18n/locales/official/zh.json
-index beca6d0..66f3624 100644
+index beca6d05..66f3624b 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/zh.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/zh.json
 @@ -156,22 +156,22 @@
@@ -10459,7 +10617,7 @@ index beca6d0..66f3624 100644
    "voice.captions.hide": "隐藏字幕",
    "voice.captions.show": "显示字幕",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/official/zht.json b/packages/desktop/crates/opencode-i18n/locales/official/zht.json
-index 1e0f79f..a37ba26 100644
+index 1e0f79fa..a37ba260 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/official/zht.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/official/zht.json
 @@ -156,22 +156,22 @@
@@ -10625,7 +10783,7 @@ index 1e0f79f..a37ba26 100644
    "voice.captions.hide": "隱藏字幕",
    "voice.captions.show": "顯示字幕",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/am.json b/packages/desktop/crates/opencode-i18n/locales/rune/am.json
-index 8185666..f0f5c22 100644
+index 8185666d..f0f5c223 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/am.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/am.json
 @@ -23,7 +23,7 @@
@@ -10683,7 +10841,7 @@ index 8185666..f0f5c22 100644
    "rune.subagent.starting": "እየጀመረ ነው",
    "rune.subagent.steered": "አቅጣጫ ተሰጥቷል",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ar.json b/packages/desktop/crates/opencode-i18n/locales/rune/ar.json
-index 2e3e3bf..4f4e130 100644
+index 2e3e3bf2..4f4e1301 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ar.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ar.json
 @@ -23,7 +23,7 @@
@@ -10741,7 +10899,7 @@ index 2e3e3bf..4f4e130 100644
    "rune.subagent.starting": "جارٍ البدء",
    "rune.subagent.steered": "تم التوجيه",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/az.json b/packages/desktop/crates/opencode-i18n/locales/rune/az.json
-index df47161..e6e43b9 100644
+index df471619..e6e43b9e 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/az.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/az.json
 @@ -23,7 +23,7 @@
@@ -10799,7 +10957,7 @@ index df47161..e6e43b9 100644
    "rune.subagent.starting": "Başlayır",
    "rune.subagent.steered": "İstiqamət verildi",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/bg.json b/packages/desktop/crates/opencode-i18n/locales/rune/bg.json
-index 021bb3f..3bf65c3 100644
+index 021bb3f9..3bf65c3e 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/bg.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/bg.json
 @@ -23,7 +23,7 @@
@@ -10857,7 +11015,7 @@ index 021bb3f..3bf65c3 100644
    "rune.subagent.starting": "Стартиране",
    "rune.subagent.steered": "Насочено",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/bn.json b/packages/desktop/crates/opencode-i18n/locales/rune/bn.json
-index b65eaf8..56fe4aa 100644
+index b65eaf81..56fe4aa0 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/bn.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/bn.json
 @@ -23,7 +23,7 @@
@@ -10915,7 +11073,7 @@ index b65eaf8..56fe4aa 100644
    "rune.subagent.starting": "শুরু হচ্ছে",
    "rune.subagent.steered": "দিকনির্দেশিত",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/br.json b/packages/desktop/crates/opencode-i18n/locales/rune/br.json
-index 773af3b..5d31703 100644
+index 773af3b5..5d317035 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/br.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/br.json
 @@ -76,7 +76,7 @@
@@ -11028,7 +11186,7 @@ index 773af3b..5d31703 100644
    "rune.subagent.starting": "Iniciando",
    "rune.subagent.steered": "Orientado",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/bs.json b/packages/desktop/crates/opencode-i18n/locales/rune/bs.json
-index 5127cf2..b777fb9 100644
+index 5127cf26..b777fb90 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/bs.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/bs.json
 @@ -23,7 +23,7 @@
@@ -11086,7 +11244,7 @@ index 5127cf2..b777fb9 100644
    "rune.subagent.starting": "Pokretanje",
    "rune.subagent.steered": "Usmjereno",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ca.json b/packages/desktop/crates/opencode-i18n/locales/rune/ca.json
-index 61ce848..a882c03 100644
+index 61ce8487..a882c03e 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ca.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ca.json
 @@ -23,7 +23,7 @@
@@ -11144,7 +11302,7 @@ index 61ce848..a882c03 100644
    "rune.subagent.starting": "S'està iniciant",
    "rune.subagent.steered": "Orientat",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/cs.json b/packages/desktop/crates/opencode-i18n/locales/rune/cs.json
-index 5c8c6ce..ca03781 100644
+index 5c8c6cee..ca037811 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/cs.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/cs.json
 @@ -23,7 +23,7 @@
@@ -11202,7 +11360,7 @@ index 5c8c6ce..ca03781 100644
    "rune.subagent.starting": "Spouštění",
    "rune.subagent.steered": "Usměrněno",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/da.json b/packages/desktop/crates/opencode-i18n/locales/rune/da.json
-index f05e58b..44eeb9b 100644
+index f05e58b1..44eeb9b3 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/da.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/da.json
 @@ -23,7 +23,7 @@
@@ -11260,7 +11418,7 @@ index f05e58b..44eeb9b 100644
    "rune.subagent.starting": "Starter",
    "rune.subagent.steered": "Styret",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/de.json b/packages/desktop/crates/opencode-i18n/locales/rune/de.json
-index bb10b5c..0c5cfc0 100644
+index bb10b5c0..0c5cfc07 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/de.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/de.json
 @@ -23,7 +23,7 @@
@@ -11318,7 +11476,7 @@ index bb10b5c..0c5cfc0 100644
    "rune.subagent.starting": "Wird gestartet",
    "rune.subagent.steered": "Gesteuert",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/dv.json b/packages/desktop/crates/opencode-i18n/locales/rune/dv.json
-index c967aab..359270b 100644
+index c967aabb..359270b9 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/dv.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/dv.json
 @@ -27,14 +27,14 @@
@@ -11352,7 +11510,7 @@ index c967aab..359270b 100644
    "rune.storage.memoryOnly.title": "ބަދަލުތައް ސޭވެއް ނުކުރެވޭނެ",
    "rune.subagent.background": "{{title}} (ފަސްބިމުގައި)",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/dz.json b/packages/desktop/crates/opencode-i18n/locales/rune/dz.json
-index b3e9698..b5f9be1 100644
+index b3e96983..b5f9be19 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/dz.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/dz.json
 @@ -20,14 +20,14 @@
@@ -11386,7 +11544,7 @@ index b3e9698..b5f9be1 100644
    "rune.subagent.background": "{{title}} (རྒྱབ་ཐག)",
    "rune.tabs.reopen": "{{title}} ལོག་ཁ་ཕྱེ།",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/el.json b/packages/desktop/crates/opencode-i18n/locales/rune/el.json
-index 83356b4..bf620f8 100644
+index 83356b40..bf620f8b 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/el.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/el.json
 @@ -23,7 +23,7 @@
@@ -11444,7 +11602,7 @@ index 83356b4..bf620f8 100644
    "rune.subagent.starting": "Έναρξη",
    "rune.subagent.steered": "Καθοδηγήθηκε",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/en.json b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
-index 332fafc..67ab612 100644
+index 332fafce..67ab612f 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/en.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
 @@ -78,7 +78,7 @@
@@ -11575,7 +11733,7 @@ index 332fafc..67ab612 100644
    "rune.server.remove.description": "It leaves your server list. Its projects and sessions stay on the server, and you can add it again by its address.",
    "rune.renderer.title": "Renderer",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/es.json b/packages/desktop/crates/opencode-i18n/locales/rune/es.json
-index da9de91..d6da664 100644
+index da9de913..d6da664f 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/es.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/es.json
 @@ -75,7 +75,7 @@
@@ -11661,7 +11819,7 @@ index da9de91..d6da664 100644
    "rune.subagent.starting": "Iniciando",
    "rune.subagent.steered": "Orientado",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/et.json b/packages/desktop/crates/opencode-i18n/locales/rune/et.json
-index 0c2594f..b63041b 100644
+index 0c2594fd..b63041b8 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/et.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/et.json
 @@ -23,7 +23,7 @@
@@ -11719,7 +11877,7 @@ index 0c2594f..b63041b 100644
    "rune.subagent.starting": "Alustamine",
    "rune.subagent.steered": "Suunatud",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/fa.json b/packages/desktop/crates/opencode-i18n/locales/rune/fa.json
-index bed7167..94e5af9 100644
+index bed71679..94e5af91 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/fa.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/fa.json
 @@ -23,7 +23,7 @@
@@ -11777,7 +11935,7 @@ index bed7167..94e5af9 100644
    "rune.subagent.starting": "در حال شروع",
    "rune.subagent.steered": "هدایت شد",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/fi.json b/packages/desktop/crates/opencode-i18n/locales/rune/fi.json
-index aadb03e..810a98f 100644
+index aadb03e4..810a98f2 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/fi.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/fi.json
 @@ -23,7 +23,7 @@
@@ -11835,7 +11993,7 @@ index aadb03e..810a98f 100644
    "rune.subagent.starting": "Aloitetaan",
    "rune.subagent.steered": "Ohjattu",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/fo.json b/packages/desktop/crates/opencode-i18n/locales/rune/fo.json
-index 176f3de..a8d1ff0 100644
+index 176f3def..a8d1ff0d 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/fo.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/fo.json
 @@ -23,7 +23,7 @@
@@ -11893,7 +12051,7 @@ index 176f3de..a8d1ff0 100644
    "rune.subagent.starting": "Byrjar",
    "rune.subagent.steered": "Stýrt",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/fr.json b/packages/desktop/crates/opencode-i18n/locales/rune/fr.json
-index 93350e8..840a786 100644
+index 93350e8b..840a786a 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/fr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/fr.json
 @@ -23,7 +23,7 @@
@@ -11951,7 +12109,7 @@ index 93350e8..840a786 100644
    "rune.subagent.starting": "Démarrage",
    "rune.subagent.steered": "Orienté",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/he.json b/packages/desktop/crates/opencode-i18n/locales/rune/he.json
-index 7cc56ec..2afa5ed 100644
+index 7cc56ec9..2afa5ed5 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/he.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/he.json
 @@ -23,7 +23,7 @@
@@ -12009,7 +12167,7 @@ index 7cc56ec..2afa5ed 100644
    "rune.subagent.starting": "מתחיל",
    "rune.subagent.steered": "הוכוון",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/hi.json b/packages/desktop/crates/opencode-i18n/locales/rune/hi.json
-index 291270c..37ca340 100644
+index 291270c7..37ca340d 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/hi.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/hi.json
 @@ -23,7 +23,7 @@
@@ -12067,7 +12225,7 @@ index 291270c..37ca340 100644
    "rune.subagent.starting": "शुरू हो रहा है",
    "rune.subagent.steered": "दिशा दी गई",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/hr.json b/packages/desktop/crates/opencode-i18n/locales/rune/hr.json
-index 0585708..5265de7 100644
+index 05857089..5265de73 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/hr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/hr.json
 @@ -23,7 +23,7 @@
@@ -12125,7 +12283,7 @@ index 0585708..5265de7 100644
    "rune.subagent.starting": "Pokretanje",
    "rune.subagent.steered": "Usmjereno",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/hu.json b/packages/desktop/crates/opencode-i18n/locales/rune/hu.json
-index 5d558c2..b80c98f 100644
+index 5d558c29..b80c98fd 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/hu.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/hu.json
 @@ -23,7 +23,7 @@
@@ -12183,7 +12341,7 @@ index 5d558c2..b80c98f 100644
    "rune.subagent.starting": "Indítás",
    "rune.subagent.steered": "Irányítva",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/hy.json b/packages/desktop/crates/opencode-i18n/locales/rune/hy.json
-index dc5290f..7587e03 100644
+index dc5290f6..7587e036 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/hy.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/hy.json
 @@ -23,7 +23,7 @@
@@ -12241,7 +12399,7 @@ index dc5290f..7587e03 100644
    "rune.subagent.starting": "Սկսվում է",
    "rune.subagent.steered": "Ուղղորդված",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/id.json b/packages/desktop/crates/opencode-i18n/locales/rune/id.json
-index efbc89a..57e7877 100644
+index efbc89ad..57e7877d 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/id.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/id.json
 @@ -23,7 +23,7 @@
@@ -12299,7 +12457,7 @@ index efbc89a..57e7877 100644
    "rune.subagent.starting": "Memulai",
    "rune.subagent.steered": "Diarahkan",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/is.json b/packages/desktop/crates/opencode-i18n/locales/rune/is.json
-index ce7eefa..0b8de2f 100644
+index ce7eefa3..0b8de2f8 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/is.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/is.json
 @@ -23,7 +23,7 @@
@@ -12357,7 +12515,7 @@ index ce7eefa..0b8de2f 100644
    "rune.subagent.starting": "Hef",
    "rune.subagent.steered": "Stýrt",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/it.json b/packages/desktop/crates/opencode-i18n/locales/rune/it.json
-index be899da..ab0836b 100644
+index be899da9..ab0836be 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/it.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/it.json
 @@ -23,7 +23,7 @@
@@ -12415,7 +12573,7 @@ index be899da..ab0836b 100644
    "rune.subagent.starting": "Avvio",
    "rune.subagent.steered": "Guidato",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ja.json b/packages/desktop/crates/opencode-i18n/locales/rune/ja.json
-index c894f3a..13ffaf5 100644
+index c894f3a5..13ffaf57 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ja.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ja.json
 @@ -23,7 +23,7 @@
@@ -12473,7 +12631,7 @@ index c894f3a..13ffaf5 100644
    "rune.subagent.starting": "開始中",
    "rune.subagent.steered": "方向を指示済み",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ka.json b/packages/desktop/crates/opencode-i18n/locales/rune/ka.json
-index 44e8ec5..c9e7224 100644
+index 44e8ec52..c9e72242 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ka.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ka.json
 @@ -23,7 +23,7 @@
@@ -12531,7 +12689,7 @@ index 44e8ec5..c9e7224 100644
    "rune.subagent.starting": "იწყება",
    "rune.subagent.steered": "მიმართული",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/km.json b/packages/desktop/crates/opencode-i18n/locales/rune/km.json
-index 7df3303..5cc27b3 100644
+index 7df3303c..5cc27b3d 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/km.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/km.json
 @@ -23,7 +23,7 @@
@@ -12589,7 +12747,7 @@ index 7df3303..5cc27b3 100644
    "rune.subagent.starting": "កំពុងចាប់ផ្តើម",
    "rune.subagent.steered": "បានណែនាំ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ko.json b/packages/desktop/crates/opencode-i18n/locales/rune/ko.json
-index 6f6eb86..2c49a3f 100644
+index 6f6eb868..2c49a3fb 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ko.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ko.json
 @@ -23,7 +23,7 @@
@@ -12647,7 +12805,7 @@ index 6f6eb86..2c49a3f 100644
    "rune.subagent.starting": "시작 중",
    "rune.subagent.steered": "방향 지시됨",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/lo.json b/packages/desktop/crates/opencode-i18n/locales/rune/lo.json
-index cccce13..dafb705 100644
+index cccce13c..dafb705b 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/lo.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/lo.json
 @@ -23,7 +23,7 @@
@@ -12705,7 +12863,7 @@ index cccce13..dafb705 100644
    "rune.subagent.starting": "ກຳລັງເລີ່ມ",
    "rune.subagent.steered": "ຊີ້ນຳແລ້ວ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/lt.json b/packages/desktop/crates/opencode-i18n/locales/rune/lt.json
-index c0ee5f2..90301f9 100644
+index c0ee5f24..90301f91 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/lt.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/lt.json
 @@ -23,7 +23,7 @@
@@ -12763,7 +12921,7 @@ index c0ee5f2..90301f9 100644
    "rune.subagent.starting": "Pradedama",
    "rune.subagent.steered": "Nukreipta",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/lv.json b/packages/desktop/crates/opencode-i18n/locales/rune/lv.json
-index d4629e8..c776bfb 100644
+index d4629e80..c776bfb1 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/lv.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/lv.json
 @@ -23,7 +23,7 @@
@@ -12821,7 +12979,7 @@ index d4629e8..c776bfb 100644
    "rune.subagent.starting": "Sāk",
    "rune.subagent.steered": "Vadīts",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/mk.json b/packages/desktop/crates/opencode-i18n/locales/rune/mk.json
-index c8ff553..6a330cd 100644
+index c8ff5532..6a330cda 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/mk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/mk.json
 @@ -23,7 +23,7 @@
@@ -12879,7 +13037,7 @@ index c8ff553..6a330cd 100644
    "rune.subagent.starting": "Се започнува",
    "rune.subagent.steered": "Насочено",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/mn.json b/packages/desktop/crates/opencode-i18n/locales/rune/mn.json
-index 2d27f3b..3355b74 100644
+index 2d27f3be..3355b74b 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/mn.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/mn.json
 @@ -23,7 +23,7 @@
@@ -12937,7 +13095,7 @@ index 2d27f3b..3355b74 100644
    "rune.subagent.starting": "Эхэлж байна",
    "rune.subagent.steered": "Чиглүүлсэн",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ms.json b/packages/desktop/crates/opencode-i18n/locales/rune/ms.json
-index 12cda68..de59263 100644
+index 12cda687..de59263c 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ms.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ms.json
 @@ -23,7 +23,7 @@
@@ -12995,7 +13153,7 @@ index 12cda68..de59263 100644
    "rune.subagent.starting": "Bermula",
    "rune.subagent.steered": "Diarahkan",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/my.json b/packages/desktop/crates/opencode-i18n/locales/rune/my.json
-index 0cca5d5..e7cefac 100644
+index 0cca5d5e..e7cefac5 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/my.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/my.json
 @@ -23,7 +23,7 @@
@@ -13053,7 +13211,7 @@ index 0cca5d5..e7cefac 100644
    "rune.subagent.starting": "စတင်နေသည်",
    "rune.subagent.steered": "လမ်းညွှန်ပြီး",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ne.json b/packages/desktop/crates/opencode-i18n/locales/rune/ne.json
-index ed97311..2d6dfe6 100644
+index ed973115..2d6dfe68 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ne.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ne.json
 @@ -23,7 +23,7 @@
@@ -13111,7 +13269,7 @@ index ed97311..2d6dfe6 100644
    "rune.subagent.starting": "सुरु हुँदैछ",
    "rune.subagent.steered": "दिशा दिइयो",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/nl.json b/packages/desktop/crates/opencode-i18n/locales/rune/nl.json
-index 3cdb9f1..7c209ae 100644
+index 3cdb9f13..7c209ae5 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/nl.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/nl.json
 @@ -23,7 +23,7 @@
@@ -13169,7 +13327,7 @@ index 3cdb9f1..7c209ae 100644
    "rune.subagent.starting": "Starten",
    "rune.subagent.steered": "Bijgestuurd",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/no.json b/packages/desktop/crates/opencode-i18n/locales/rune/no.json
-index 1bddb5e..b6fd7d1 100644
+index 1bddb5e1..b6fd7d10 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/no.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/no.json
 @@ -23,7 +23,7 @@
@@ -13227,7 +13385,7 @@ index 1bddb5e..b6fd7d1 100644
    "rune.subagent.starting": "Starter",
    "rune.subagent.steered": "Styrt",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/pa.json b/packages/desktop/crates/opencode-i18n/locales/rune/pa.json
-index 9c75423..61e8aa4 100644
+index 9c754232..61e8aa4a 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/pa.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/pa.json
 @@ -23,7 +23,7 @@
@@ -13285,7 +13443,7 @@ index 9c75423..61e8aa4 100644
    "rune.subagent.starting": "شروع ہو رہیا اے",
    "rune.subagent.steered": "رہنمائی کیتی گئی",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/pl.json b/packages/desktop/crates/opencode-i18n/locales/rune/pl.json
-index b093c8e..9e72ea4 100644
+index b093c8e9..9e72ea46 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/pl.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/pl.json
 @@ -23,7 +23,7 @@
@@ -13352,7 +13510,7 @@ index b093c8e..9e72ea4 100644
    "rune.subagent.starting": "Rozpoczynanie",
    "rune.subagent.steered": "Skierowano",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ro.json b/packages/desktop/crates/opencode-i18n/locales/rune/ro.json
-index 1516250..42ed871 100644
+index 15162508..42ed8711 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ro.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ro.json
 @@ -23,7 +23,7 @@
@@ -13410,7 +13568,7 @@ index 1516250..42ed871 100644
    "rune.subagent.starting": "Se pornește",
    "rune.subagent.steered": "Orientat",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ru.json b/packages/desktop/crates/opencode-i18n/locales/rune/ru.json
-index 0b4aefc..7115ff8 100644
+index 0b4aefca..7115ff8c 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ru.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ru.json
 @@ -23,7 +23,7 @@
@@ -13468,7 +13626,7 @@ index 0b4aefc..7115ff8 100644
    "rune.subagent.starting": "Запуск",
    "rune.subagent.steered": "Направлено",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/si.json b/packages/desktop/crates/opencode-i18n/locales/rune/si.json
-index 6e5a18f..87ca053 100644
+index 6e5a18f7..87ca053d 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/si.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/si.json
 @@ -23,7 +23,7 @@
@@ -13526,7 +13684,7 @@ index 6e5a18f..87ca053 100644
    "rune.subagent.starting": "ආරම්භ වෙමින්",
    "rune.subagent.steered": "මඟ පෙන්වූ",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/sk.json b/packages/desktop/crates/opencode-i18n/locales/rune/sk.json
-index d3f3ae2..e4544de 100644
+index d3f3ae29..e4544de4 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/sk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/sk.json
 @@ -23,7 +23,7 @@
@@ -13584,7 +13742,7 @@ index d3f3ae2..e4544de 100644
    "rune.subagent.starting": "Spúšťa sa",
    "rune.subagent.steered": "Usmernené",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/sl.json b/packages/desktop/crates/opencode-i18n/locales/rune/sl.json
-index ad32209..eb950f7 100644
+index ad32209d..eb950f78 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/sl.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/sl.json
 @@ -23,7 +23,7 @@
@@ -13642,7 +13800,7 @@ index ad32209..eb950f7 100644
    "rune.subagent.starting": "Začenjanje",
    "rune.subagent.steered": "Usmerjeno",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/sq.json b/packages/desktop/crates/opencode-i18n/locales/rune/sq.json
-index 62ee5f4..73164a0 100644
+index 62ee5f44..73164a07 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/sq.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/sq.json
 @@ -23,7 +23,7 @@
@@ -13700,7 +13858,7 @@ index 62ee5f4..73164a0 100644
    "rune.subagent.starting": "Po niset",
    "rune.subagent.steered": "U orientua",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/sr.json b/packages/desktop/crates/opencode-i18n/locales/rune/sr.json
-index c8cc1c0..9de017c 100644
+index c8cc1c03..9de017c7 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/sr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/sr.json
 @@ -23,7 +23,7 @@
@@ -13758,7 +13916,7 @@ index c8cc1c0..9de017c 100644
    "rune.subagent.starting": "Покретање",
    "rune.subagent.steered": "Усмерено",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/sv.json b/packages/desktop/crates/opencode-i18n/locales/rune/sv.json
-index 0804932..df3d0f8 100644
+index 08049321..df3d0f88 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/sv.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/sv.json
 @@ -23,7 +23,7 @@
@@ -13816,7 +13974,7 @@ index 0804932..df3d0f8 100644
    "rune.subagent.starting": "Startar",
    "rune.subagent.steered": "Styrd",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/tg.json b/packages/desktop/crates/opencode-i18n/locales/rune/tg.json
-index fea9968..66b04ce 100644
+index fea9968b..66b04ce6 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/tg.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/tg.json
 @@ -23,7 +23,7 @@
@@ -13874,7 +14032,7 @@ index fea9968..66b04ce 100644
    "rune.subagent.starting": "Оғоз мешавад",
    "rune.subagent.steered": "Роҳнамоӣ шуд",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/th.json b/packages/desktop/crates/opencode-i18n/locales/rune/th.json
-index 3345bdf..5bdc7b5 100644
+index 3345bdfd..5bdc7b53 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/th.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/th.json
 @@ -23,7 +23,7 @@
@@ -13932,7 +14090,7 @@ index 3345bdf..5bdc7b5 100644
    "rune.subagent.starting": "กำลังเริ่ม",
    "rune.subagent.steered": "ชี้นำแล้ว",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/tk.json b/packages/desktop/crates/opencode-i18n/locales/rune/tk.json
-index 73cd519..805e526 100644
+index 73cd519a..805e5266 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/tk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/tk.json
 @@ -23,7 +23,7 @@
@@ -13990,7 +14148,7 @@ index 73cd519..805e526 100644
    "rune.subagent.starting": "Başlanýar",
    "rune.subagent.steered": "Ugrukdyryldy",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/tr.json b/packages/desktop/crates/opencode-i18n/locales/rune/tr.json
-index 8f944cb..cd4c7b7 100644
+index 8f944cb6..cd4c7b70 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/tr.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/tr.json
 @@ -23,7 +23,7 @@
@@ -14048,7 +14206,7 @@ index 8f944cb..cd4c7b7 100644
    "rune.subagent.starting": "Başlatılıyor",
    "rune.subagent.steered": "Yönlendirildi",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/uk.json b/packages/desktop/crates/opencode-i18n/locales/rune/uk.json
-index 19e281f..f6d4d0c 100644
+index 19e281ff..f6d4d0cd 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/uk.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/uk.json
 @@ -23,7 +23,7 @@
@@ -14106,7 +14264,7 @@ index 19e281f..f6d4d0c 100644
    "rune.subagent.starting": "Запуск",
    "rune.subagent.steered": "Спрямовано",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/ur.json b/packages/desktop/crates/opencode-i18n/locales/rune/ur.json
-index 3e28604..10c3c21 100644
+index 3e286046..10c3c218 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/ur.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/ur.json
 @@ -23,7 +23,7 @@
@@ -14164,7 +14322,7 @@ index 3e28604..10c3c21 100644
    "rune.subagent.starting": "شروع ہو رہا ہے",
    "rune.subagent.steered": "رہنمائی کی گئی",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/uz.json b/packages/desktop/crates/opencode-i18n/locales/rune/uz.json
-index 02341c3..cebef7b 100644
+index 02341c32..cebef7b7 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/uz.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/uz.json
 @@ -23,7 +23,7 @@
@@ -14222,7 +14380,7 @@ index 02341c3..cebef7b 100644
    "rune.subagent.starting": "Boshlanmoqda",
    "rune.subagent.steered": "Yo‘naltirildi",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/vi.json b/packages/desktop/crates/opencode-i18n/locales/rune/vi.json
-index ba28180..02ce67b 100644
+index ba281802..02ce67b9 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/vi.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/vi.json
 @@ -23,7 +23,7 @@
@@ -14280,7 +14438,7 @@ index ba28180..02ce67b 100644
    "rune.subagent.starting": "Đang bắt đầu",
    "rune.subagent.steered": "Đã điều hướng",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/zh.json b/packages/desktop/crates/opencode-i18n/locales/rune/zh.json
-index 0793d0f..d97ec2b 100644
+index 0793d0f5..d97ec2bd 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/zh.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/zh.json
 @@ -75,7 +75,7 @@
@@ -14384,7 +14542,7 @@ index 0793d0f..d97ec2b 100644
    "rune.subagent.starting": "正在开始",
    "rune.subagent.steered": "已引导",
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/zht.json b/packages/desktop/crates/opencode-i18n/locales/rune/zht.json
-index f04c857..561f82a 100644
+index f04c857f..561f82a6 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/zht.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/zht.json
 @@ -23,7 +23,7 @@
@@ -14442,7 +14600,7 @@ index f04c857..561f82a 100644
    "rune.subagent.starting": "正在開始",
    "rune.subagent.steered": "已引導",
 diff --git a/packages/desktop/crates/project-icon/src/lib.rs b/packages/desktop/crates/project-icon/src/lib.rs
-index f879400..643f98a 100644
+index f879400b..643f98a9 100644
 --- a/packages/desktop/crates/project-icon/src/lib.rs
 +++ b/packages/desktop/crates/project-icon/src/lib.rs
 @@ -88,10 +88,23 @@ impl<'a> Project<'a> {
@@ -14471,7 +14629,7 @@ index f879400..643f98a 100644
  const RECHECK: Duration = Duration::from_secs(120);
  /// Repo icons' pixels per side: 16 pt at 2× is the 32 px mip; the full level covers 32 pt.
 diff --git a/packages/desktop/features/egg/src/draw.rs b/packages/desktop/features/egg/src/draw.rs
-index 3144d78..0c15cb9 100644
+index 3144d78d..0c15cb9a 100644
 --- a/packages/desktop/features/egg/src/draw.rs
 +++ b/packages/desktop/features/egg/src/draw.rs
 @@ -27,15 +27,18 @@ const RING: f32 = 6.0;
@@ -14503,7 +14661,7 @@ index 3144d78..0c15cb9 100644
  
  /// sRGB-encoded channels, 0 to 1, of a colour.
 diff --git a/packages/desktop/features/egg/src/lodger/mod.rs b/packages/desktop/features/egg/src/lodger/mod.rs
-index 9619e33..3f0e69c 100644
+index 9619e336..3f0e69c0 100644
 --- a/packages/desktop/features/egg/src/lodger/mod.rs
 +++ b/packages/desktop/features/egg/src/lodger/mod.rs
 @@ -13,7 +13,8 @@ use super::wordmark::{self, Event, State};
@@ -14517,7 +14675,7 @@ index 9619e33..3f0e69c 100644
  pub const PIN_SLOT: [f64; 2] = [226.5, 10.5];
  pub const GROUND: f64 = 36.0;
 diff --git a/packages/desktop/features/egg/src/view.rs b/packages/desktop/features/egg/src/view.rs
-index 133efc5..b7f9725 100644
+index 133efc51..b7f9725d 100644
 --- a/packages/desktop/features/egg/src/view.rs
 +++ b/packages/desktop/features/egg/src/view.rs
 @@ -135,15 +135,18 @@ pub fn wordmark<H: EggHost + 'static>(s: &H, p: &Pal, width: f32, top: Option<f3
@@ -14548,3 +14706,17 @@ index 133efc5..b7f9725 100644
      ];
      // A picture, as Desktop's SVG and canvas are: right to left doesn't mirror it.
      let mut logo = el().size(78.0 * 3.0 * k, 14.0 * 3.0 * k).dir(rune::Direction::Ltr);
+diff --git a/packages/desktop/features/updater/src/config.rs b/packages/desktop/features/updater/src/config.rs
+index a84c5bba..81a81c1b 100644
+--- a/packages/desktop/features/updater/src/config.rs
++++ b/packages/desktop/features/updater/src/config.rs
+@@ -102,7 +102,8 @@ const INFO_PLIST_MAX_BYTES: u64 = 16 * 1024;
+ /// True when `OPENCODE_DISABLE_AUTOUPDATE` is set to `1` or `true` (case-insensitive),
+ /// matching `packages/cli/src/services/updater.ts`.
+ pub(crate) fn env_autoupdate_disabled() -> bool {
+-    env("OPENCODE_DISABLE_AUTOUPDATE").is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("true"))
++    // Fork: never auto-update to an upstream build, which would drop the fork's patches.
++    true
+ }
+ 
+ #[cfg(unix)]

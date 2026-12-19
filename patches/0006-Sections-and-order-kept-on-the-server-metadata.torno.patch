@@ -1,0 +1,2060 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tornos <tornos@users.noreply.github.com>
+Date: Sat, 19 Dec 2026 05:54:15 +0000
+Subject: [PATCH 6/6] Sections and order kept on the server (metadata.tornos),
+ Needs you, searchable Move to by server, safer moves
+
+---
+ .../apps/desktop/src/session/events/mod.rs    |   9 +
+ .../src/shell/navigation/chat_order.rs        |   5 +
+ .../desktop/src/shell/navigation/customize.rs |   3 +-
+ .../src/shell/navigation/fold_memory.rs       |  75 +++
+ .../apps/desktop/src/shell/navigation/list.rs |   8 +
+ .../apps/desktop/src/shell/navigation/mod.rs  |   6 +
+ .../desktop/src/shell/navigation/model.rs     |   8 +-
+ .../desktop/src/shell/navigation/move_chat.rs | 273 +++++---
+ .../desktop/src/shell/navigation/needs_you.rs |  68 ++
+ .../src/shell/navigation/row_actions.rs       |  17 +-
+ .../src/shell/navigation/section_sync.rs      | 630 ++++++++++++++++++
+ .../desktop/src/shell/navigation/source.rs    |   4 +
+ .../src/shell/navigation/view_model.rs        |  92 +--
+ .../apps/desktop/src/shell/tabs/actions.rs    |   4 +
+ .../desktop/src/shell/tabs/sections/mod.rs    |   7 +-
+ .../src/shell/tabs/sections/sessions.rs       |  19 +
+ .../apps/desktop/src/shell/view/sidebar.rs    |  16 +-
+ .../src/shell/view/sidebar/sections/menu.rs   |  65 +-
+ .../desktop/src/workspace/windows/taskbar.rs  |  42 ++
+ .../crates/opencode-kit/src/model/mod.rs      |   2 +-
+ .../opencode-kit/src/model/parse/mod.rs       |   1 +
+ .../src/model/parse/session_wire.rs           |   7 +-
+ .../crates/opencode-kit/src/model/session.rs  |  94 ++-
+ 23 files changed, 1241 insertions(+), 214 deletions(-)
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
+
+diff --git a/packages/desktop/apps/desktop/src/session/events/mod.rs b/packages/desktop/apps/desktop/src/session/events/mod.rs
+index 2c41f164..0e471bba 100644
+--- a/packages/desktop/apps/desktop/src/session/events/mod.rs
++++ b/packages/desktop/apps/desktop/src/session/events/mod.rs
+@@ -372,6 +372,15 @@ impl App {
+             self.write_session_meta_at(idx, |s| s.title = Box::from(title));
+             done.renamed = true;
+         }
++        // Fork (Tornos): its section or manual position changed on the server (another device, an
++        // agent's `oc-section`, or this window's own write coming back).
++        if ty == "session.metadata.updated" && let Some(idx) = self.session_index(sid) {
++            let next = opencode_kit::model::TornosTag::parse(&data["metadata"]);
++            if rune::Tracked::untracked(&self.sessions)[idx].tornos() != next.as_deref() {
++                self.write_session_meta_at(idx, |s| s.set_tornos(next));
++                done.info = true;
++            }
++        }
+         // The session runs in another folder now, and maybe another project (`session.moved` in
+         // `packages/client/src/solid/data.ts`): its header, its panels and its location card follow.
+         if ty == "session.moved" && let Some(directory) = data["location"]["directory"].as_str() && let Some(idx) = self.session_index(sid) {
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs b/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
+index 096aaafd..9ced89f6 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
+@@ -36,6 +36,11 @@ fn write(s: &mut App, next: HashMap<String, Vec<String>>) {
+     crate::tabs::sections::state_mut(s).chat_order = Rc::new(next);
+ }
+ 
++/// Fork (Tornos): every list as the chats' servers have them (`section_sync`).
++pub(crate) fn replace(s: &mut App, next: HashMap<String, Vec<String>>) {
++    write(s, next);
++}
++
+ /// Whether chat `uid` has a place of its own.
+ pub(crate) fn placed(s: &App, uid: &str) -> bool {
+     crate::tabs::sections::state(s).chat_order.values().any(|l| l.iter().any(|u| u == uid))
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
+index 34f932a7..130d0292 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
+@@ -60,6 +60,7 @@ fn reopen(s: &mut App, server: &ServerKey, id: &str, tx: &mut Tx) {
+     });
+     let section = format!("project:{}\0{id}", server.as_str());
+     super::state_mut(s).collapsed.remove(&section);
++    super::fold_memory::save(s);
+     tx.scroll_into_view_in(super::list::SCROLL_KEY, format!("nav-vhdr-{section}"));
+ }
+ 
+@@ -217,7 +218,7 @@ fn handle_pick(s: &mut App, picked: &str, tx: &mut Tx) {
+ /// The List options menu with Recent's Open project rows, `targets` taking each one's project.
+ fn full_menu(s: &App, targets: &mut Vec<(ServerKey, String)>) -> Menu {
+     let menu = build_menu(s);
+-    if !(s.settings.new_navigation.recent_list() && s.settings.new_navigation.group_by == GroupBy::Project) {
++    if !(s.settings.new_navigation.recent_list() && matches!(s.settings.new_navigation.group_by, GroupBy::Project | GroupBy::Server)) {
+         return menu;
+     }
+     let projects = closed_projects(s, targets);
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs b/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
+new file mode 100644
+index 00000000..9fe42942
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
+@@ -0,0 +1,75 @@
++//! Fork (Tornos, fork.29): the sidebar's folded headers (servers, areas, projects, sections) are
++//! kept, across restarts and new windows, and an area stays folded when a second server opens (its
++//! fold id then gains the server: `area:<name>` becomes `area:<server>\0<name>`).
++
++use std::collections::HashSet;
++
++use crate::App;
++
++const GLOBAL: &str = "opencode.global.dat";
++const KEY: &str = "tornos.sidebarFolded";
++
++/// The area's name in an area fold id (`area:<name>` or `area:<server>\0<name>`).
++fn area_name(id: &str) -> Option<&str> {
++    let rest = id.strip_prefix("area:")?;
++    Some(rest.rsplit_once('\0').map_or(rest, |(_, n)| n))
++}
++
++/// Whether the header `id` is folded. An area folded while one server showed stays folded on each
++/// server when several show, and one folded on a server stays folded when they show as one again.
++pub(crate) fn is_folded(set: &HashSet<String>, id: &str) -> bool {
++    if set.contains(id) {
++        return true;
++    }
++    let Some(name) = area_name(id) else { return false };
++    if id.contains('\0') {
++        set.contains(&format!("area:{name}"))
++    } else {
++        set.iter().any(|x| x.contains('\0') && area_name(x) == Some(name))
++    }
++}
++
++/// Folds or opens header `id` (and its area's other form when that's what folded it), then saves.
++pub(crate) fn toggle(s: &mut App, id: &str) {
++    let c = &mut super::state_mut(s).collapsed;
++    if is_folded(c, id) {
++        c.remove(id);
++        if let Some(name) = area_name(id).map(str::to_owned) {
++            if id.contains('\0') {
++                c.remove(&format!("area:{name}"));
++            } else {
++                c.retain(|x| !(x.contains('\0') && area_name(x) == Some(name.as_str())));
++            }
++        }
++    } else {
++        c.insert(id.to_owned());
++    }
++    save(s);
++}
++
++/// Writes the folded set (sorted, so an unchanged set writes the same text).
++pub(crate) fn save(s: &mut App) {
++    if !s.persists() {
++        return;
++    }
++    let mut ids: Vec<&String> = super::state(s).collapsed.iter().collect();
++    ids.sort();
++    crate::storage::set_json(GLOBAL, KEY, &serde_json::json!({ "v": 1, "folded": ids }));
++}
++
++/// Reads the saved set once per window, before its first sidebar pass.
++pub(crate) fn load_once(s: &mut App) {
++    if super::state(s).folds_loaded || !s.persists() {
++        return;
++    }
++    super::state_mut(s).folds_loaded = true;
++    let saved: Vec<String> = crate::storage::json(GLOBAL, KEY)
++        .and_then(|v| v.get("folded").cloned())
++        .and_then(|v| serde_json::from_value(v).ok())
++        .unwrap_or_default();
++    if saved.is_empty() {
++        return;
++    }
++    let c = &mut super::state_mut(s).collapsed;
++    c.extend(saved);
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+index b0ef6726..eb079bd5 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+@@ -252,17 +252,24 @@ pub fn view(s: &App, p: &Pal) -> El {
+     let home_active = s.home_shown();
+     // Fork (Tornos): Settings sits in the sidebar, under Home.
+     let settings_active = s.settings_open();
++    // Fork (Tornos): Needs you, with the taskbar badge's number.
++    let needs = super::needs_you::count(s);
+     let actions_ver = (
+         (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
+         opencode_i18n::locale().id(),
+         home_active,
+         auto_active,
+         settings_active,
++        needs,
+     );
+     let actions = rune::memo("nav-sessions-actions", actions_ver, || {
+         let new_btn = action_btn(p, "nav-new", &ic::EDIT, t!("command.session.new"), false);
+         let home = action_btn(p, "nav-home", &crate::view::sidebar::pinned_area::SESSIONS_STACK, t!("home.title"), home_active);
+         let settings_btn = action_btn(p, "nav-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), settings_active);
++        let mut needs_btn = action_btn(p, super::needs_you::KEY, &ic::NOTIFICATIONS, "Needs you", false);
++        if needs > 0 {
++            needs_btn = needs_btn.child(el().grow(1.0)).child(text(needs.to_string()).font(UI_MED).color(p.text));
++        }
+         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), false);
+         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);
+         col()
+@@ -272,6 +279,7 @@ pub fn view(s: &App, p: &Pal) -> El {
+             .child(home.on_press(|s: &mut App, tx: &mut Tx| {
+                 s.toggle_home(tx);
+             }))
++            .child(needs_btn.on_press(super::needs_you::open))
+             .child(settings_btn.on_press(|s: &mut App, tx: &mut Tx| s.toggle_settings(tx)))
+             .child(search.on_press(App::open_session_search))
+             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+index 8861f439..8dae79c7 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+@@ -14,6 +14,9 @@ pub mod move_chat;
+ pub(crate) mod pin_drag;
+ pub(crate) mod chat_drag;
+ pub(crate) mod chat_order;
++pub(crate) mod section_sync;
++pub(crate) mod fold_memory;
++pub(crate) mod needs_you;
+ pub(crate) mod row;
+ pub(crate) mod row_actions;
+ pub mod source;
+@@ -151,6 +154,8 @@ pub struct NavState {
+     pub(crate) new_project_area: Option<String>,
+     pub(crate) new_project_edit: rune::TextEdit,
+     pub(crate) new_project_busy: bool,
++    /// Fork (Tornos, fork.29): the saved folded headers were read ([`fold_memory`]).
++    pub(crate) folds_loaded: bool,
+     pub(crate) reply_prune_stamp: std::cell::Cell<Option<ReplyPruneStamp>>,
+     pub(crate) session_cache: std::cell::RefCell<source::SessionCache>,
+     pub(crate) deferred_focus: std::cell::RefCell<DeferredFocus>,
+@@ -732,6 +737,7 @@ pub fn cached_view(s: &App) -> (Rc<view_model::ViewInput>, Rc<view_model::ListVi
+         if let Some(prev) = cache.as_mut()
+             && prev.stamp.rest == stamp.rest
+             && prev.settings == *nav_settings
++            && prev.input.active == *crate::servers::runtime::active(s)
+             && can_fast_path_selection(s, &prev.route, &next_route, &prev.input)
+         {
+             let next_selected = {
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/model.rs b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
+index 2ffb0dd8..2eca3b00 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/model.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
+@@ -140,6 +140,8 @@ pub struct NavSession {
+     pub archived: bool,
+     pub hidden: bool,
+     pub hidden_at: Option<i64>,
++    /// Fork (Tornos): its section and manual position, from the server (`metadata.tornos`).
++    pub tornos: Option<Box<opencode_kit::model::TornosTag>>,
+ }
+ 
+ impl Clone for NavSession {
+@@ -165,12 +167,13 @@ impl Clone for NavSession {
+             archived: self.archived,
+             hidden: self.hidden,
+             hidden_at: self.hidden_at,
++            tornos: self.tornos.clone(),
+         }
+     }
+ }
+ 
+ #[cfg(target_pointer_width = "64")]
+-const _: () = assert!(std::mem::size_of::<NavSession>() <= 264);
++const _: () = assert!(std::mem::size_of::<NavSession>() <= 272);
+ 
+ #[derive(Clone, Debug, PartialEq, Eq)]
+ pub struct NavDraft {
+@@ -226,6 +229,8 @@ pub struct ViewInput {
+     pub user_sections: Rc<[UserSection]>,
+     /// Fork (Tornos): chats in a manual position, by list (`chat_order`).
+     pub chat_order: Rc<HashMap<String, Vec<String>>>,
++    /// Fork (Tornos, fork.36): the window's server; Group by Project lists only its projects.
++    pub active: ServerKey,
+ }
+ 
+ #[inline]
+@@ -248,6 +253,7 @@ impl ViewInput {
+             && rc_eq(&self.subagents, &other.subagents)
+             && (Rc::ptr_eq(&self.user_sections, &other.user_sections) || self.user_sections == other.user_sections)
+             && rc_eq(&self.chat_order, &other.chat_order)
++            && self.active == other.active
+             && (self.sessions.ptr_eq(&other.sessions)
+                 || self.sessions.iter().zip(other.sessions.iter()).all(|(a, b)| Rc::ptr_eq(a, b)))
+     }
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
+index 0beb3062..7e14ca4c 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
+@@ -11,17 +11,25 @@ use crate::popup::{Item, Menu};
+ /// Item ids of Move to project's entries.
+ pub const PICK: &str = "mv:";
+ 
+-/// Move to project: every project but the chat's own, with its server when there are several.
+-/// The targets are by index (`mv:<i>`).
+-pub fn menu(s: &App, server: &ServerKey, id: &str) -> (Menu, Vec<(ServerKey, String, String)>) {
++/// Fork (Tornos, fork.25): Move to as a list you can type in (a project's or server's name),
++/// grouped by server with `first`'s server on top, so a same-named project on another server
++/// isn't picked by mistake. `skip` (a server and project) isn't offered. `done` gets the pick:
++/// its server, project id and name.
++pub fn pick(
++    s: &mut App,
++    title: &'static str,
++    first: &ServerKey,
++    skip: Option<(ServerKey, String)>,
++    at: impl Into<rune::PopupAnchor>,
++    tx: &mut Tx,
++    done: impl FnOnce(&mut App, &ServerKey, &str, &str, &mut Tx) + 'static,
++) {
+     let (input, _) = super::cached_view(s);
+-    let own = input.sessions.iter().find(|x| x.server == *server && x.id.as_str() == id).and_then(|x| x.project_id.as_deref().map(str::to_owned));
+-    let many = input.servers.len() > 1;
+-    let pos = |k: &ServerKey| input.servers.iter().position(|x| x.key == *k).unwrap_or(usize::MAX);
++    let pos = |k: &ServerKey| if k == first { 0 } else { 1 + input.servers.iter().position(|x| x.key == *k).unwrap_or(usize::MAX - 1) };
+     let mut list: Vec<(usize, ServerKey, String, String, String)> = input
+         .projects
+         .iter()
+-        .filter(|p| !(p.server == *server && own.as_deref() == Some(&*p.id)))
++        .filter(|p| skip.as_ref().is_none_or(|(srv, pid)| !(p.server == *srv && &*p.id == pid.as_str())))
+         .map(|p| {
+             let srv = input.servers.iter().find(|x| x.key == p.server).map_or_else(|| p.server.as_str().to_owned(), |x| x.name.clone());
+             (pos(&p.server), p.server.clone(), p.id.to_string(), p.name.to_string(), srv)
+@@ -29,26 +37,108 @@ pub fn menu(s: &App, server: &ServerKey, id: &str) -> (Menu, Vec<(ServerKey, Str
+         .collect();
+     list.sort_by(|a, b| a.0.cmp(&b.0).then_with(|| rune::text::compare_names(&a.3, &b.3)));
+     list.dedup_by(|a, b| a.1 == b.1 && a.2 == b.2);
+-    let mut m = Menu::new("Move to project").min_width(220.0).rows_before_scroll(14.0);
+-    let mut last: Option<usize> = None;
+-    let mut targets = Vec::with_capacity(list.len());
+-    for (i, (p, key, pid, name, srv)) in list.into_iter().enumerate() {
+-        if many && last != Some(p) {
+-            m = m.group(srv.clone());
+-            last = Some(p);
++    let many = list.windows(2).any(|w| w[0].1 != w[1].1) || input.servers.len() > 1;
++    let list = std::rc::Rc::new(list);
++    let rows = std::rc::Rc::clone(&list);
++    tx.instant();
++    crate::popup::open_searchable(
++        s,
++        "Type a project or server",
++        move |_s: &App, q: &str| {
++            let words: Vec<String> = q.split_whitespace().map(str::to_lowercase).collect();
++            let mut m = Menu::new(title).min_width(280.0).rows_before_scroll(14.0);
++            let mut last: Option<&ServerKey> = None;
++            let mut any = false;
++            for (i, (_, key, _, name, srv)) in rows.iter().enumerate() {
++                let hay = format!("{name} {srv}").to_lowercase();
++                if !words.iter().all(|w| hay.contains(w.as_str())) {
++                    continue;
++                }
++                if many && last != Some(key) {
++                    m = m.group(srv.clone());
++                    last = Some(key);
++                }
++                m = m.item(Item::new(format!("{PICK}{i}"), name.clone()));
++                any = true;
++            }
++            if !any {
++                m = m.item(Item::new("none", "No project matches").detail());
++            }
++            m
++        },
++        at,
++        tx,
++        move |s: &mut App, picked, tx| {
++            tx.instant();
++            let Some(t) = picked.and_then(|p| p.strip_prefix(PICK)).and_then(|i| i.parse::<usize>().ok()).and_then(|i| list.get(i)) else { return };
++            done(s, &t.1, &t.2, &t.3, tx);
++        },
++    );
++}
++
++/// Fork (Tornos, fork.25): several chats moving together (a section's), told as one:
++/// "Moving 7 chats to …", then "Moved 7 chats to …" once they're all done.
++struct Batch {
++    left: std::sync::atomic::AtomicUsize,
++    failed: std::sync::atomic::AtomicUsize,
++    total: usize,
++    /// Chats not started yet: at most [`AT_ONCE`] move at a time (fork.27).
++    waiting: std::sync::Mutex<std::collections::VecDeque<(ServerKey, String)>>,
++    to: ServerKey,
++    project: String,
++    name: String,
++}
++
++/// How many chats of one batch move at once.
++const AT_ONCE: usize = 3;
++
++/// One chat of the batch finished (or couldn't start): the next waiting one starts.
++fn next_in(s: &mut App, b: &std::sync::Arc<Batch>) {
++    let next = b.waiting.lock().ok().and_then(|mut q| q.pop_front());
++    if let Some((from, id)) = next {
++        let (to, project, name) = (b.to.clone(), b.project.clone(), b.name.clone());
++        start_with(s, &from, &id, &to, &project, &name, Some(std::sync::Arc::clone(b)));
++    }
++}
++
++/// Moves `chats` (server, id) to project `project` on `to`, with one message for them all.
++pub fn start_many(s: &mut App, chats: Vec<(ServerKey, String)>, to: &ServerKey, project: &str, name: &str) {
++    match chats.len() {
++        0 => {}
++        1 => start(s, &chats[0].0, &chats[0].1, to, project, name),
++        n => {
++            crate::status_toast::succeed(s, format!("Moving {n} chats to {name}\u{2026}"), "");
++            let batch = std::sync::Arc::new(Batch {
++                left: std::sync::atomic::AtomicUsize::new(n),
++                failed: std::sync::atomic::AtomicUsize::new(0),
++                total: n,
++                waiting: std::sync::Mutex::new(chats.into_iter().collect()),
++                to: to.clone(),
++                project: project.to_owned(),
++                name: name.to_owned(),
++            });
++            for _ in 0..AT_ONCE {
++                next_in(s, &batch);
++            }
+         }
+-        m = m.item(Item::new(format!("{PICK}{i}"), name.clone()));
+-        targets.push((key, pid, name));
+     }
+-    (m, targets)
+ }
+ 
+ /// Starts moving chat `id` on `from` to project `project` on `to` (`name` for the toast).
+ pub fn start(s: &mut App, from: &ServerKey, id: &str, to: &ServerKey, project: &str, name: &str) {
++    start_with(s, from, id, to, project, name, None);
++}
++
++fn start_with(s: &mut App, from: &ServerKey, id: &str, to: &ServerKey, project: &str, name: &str, batch: Option<std::sync::Arc<Batch>>) {
+     let src = crate::servers::runtime::live_server_for_key(s, from);
+     let dst = crate::servers::runtime::live_server_for_key(s, to);
+     let (Some(src), Some(dst)) = (src, dst) else {
+         crate::status_toast::fail(s, "Couldn't move the chat", "Its server or the target server isn't connected.");
++        if let Some(b) = &batch {
++            b.left.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
++            b.failed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++            next_in(s, b);
++        }
+         return;
+     };
+     let label = |k: &ServerKey| {
+@@ -57,14 +147,17 @@ pub fn start(s: &mut App, from: &ServerKey, id: &str, to: &ServerKey, project: &
+     };
+     let names = (label(from), label(to));
+     let was_open = matches!(&*s.route, crate::Route::Session { server, id: open } if server == from && open == id);
+-    crate::status_toast::succeed(s, format!("Moving the chat to {name}\u{2026}"), "");
++    if batch.is_none() {
++        crate::status_toast::succeed(s, format!("Moving the chat to {name}\u{2026}"), "");
++    }
+     let same = from == to;
+-    super::chat_order::forget(s, &crate::tabs::session_uid(from, id));
+     let (from, to, id, project, name) = (from.clone(), to.clone(), id.to_owned(), project.to_owned(), name.to_owned());
+     s.job_async(move |_| async move {
+         let result = run(&src, &dst, same, &id, &project, &names).await;
+         Box::new(move |s: &mut App, tx: &mut Tx| match result {
+             Ok((new_id, warning)) => {
++                // Its hand-placed position belonged to the old place (kept if the move fails).
++                super::chat_order::forget(s, &crate::tabs::session_uid(&from, &id));
+                 // Its section, if any, follows it (its uid changes with its server or a new id).
+                 let (old_uid, new_uid) = (crate::tabs::session_uid(&from, &id), crate::tabs::session_uid(&to, &new_id));
+                 if old_uid != new_uid && crate::tabs::sections::state(s).doc.section_of(&old_uid).is_some() {
+@@ -78,15 +171,30 @@ pub fn start(s: &mut App, from: &ServerKey, id: &str, to: &ServerKey, project: &
+                         }
+                     });
+                 }
+-                match warning {
+-                    Some(w) => crate::status_toast::fail(s, format!("Moved to {name}, with a catch"), w),
+-                    None => crate::status_toast::succeed(s, format!("Moved to {name}"), ""),
++                match (warning, &batch) {
++                    (Some(w), _) => crate::status_toast::fail(s, format!("Moved to {name}, with a catch"), w),
++                    (None, None) => crate::status_toast::succeed(s, format!("Moved to {name}"), ""),
++                    (None, Some(_)) => {}
++                }
++                if let Some(b) = &batch {
++                    use std::sync::atomic::Ordering::SeqCst;
++                    if b.left.fetch_sub(1, SeqCst) == 1 && b.failed.load(SeqCst) == 0 {
++                        crate::status_toast::succeed(s, format!("Moved {} chats to {name}", b.total), "");
++                    }
++                    next_in(s, b);
+                 }
+                 if was_open {
+                     crate::surfaces::automations::open_session(s, &to, &new_id, tx);
+                 }
+             }
+-            Err(why) => crate::status_toast::fail(s, "Couldn't move the chat", why),
++            Err(why) => {
++                if let Some(b) = &batch {
++                    b.left.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
++                    b.failed.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
++                    next_in(s, b);
++                }
++                crate::status_toast::fail(s, "Couldn't move the chat", why)
++            }
+         }) as crate::jobs::Apply
+     });
+ }
+@@ -131,19 +239,27 @@ fn remap(v: &mut Value, ids: &mut std::collections::HashMap<String, String>) {
+ }
+ 
+ /// Imports `copies` (parents first) on `dst`.
+-async fn import_all(dst: &opencode_kit::client::Server, copies: &[Value]) -> Result<(), String> {
+-    for copy in copies {
+-        dst.write_long("POST", "/api/experimental/session/import", Some(copy.clone()), 180).await.map_err(|e| e.to_string())?;
++/// Imports `copies` in order (parents first). If one fails, the ones this call imported are removed
++/// again (children first), so no half copy stays behind. The error says whether a chat's id was
++/// already taken there (409: it lived there before), the one case a retry with new ids is for.
++async fn import_all(dst: &opencode_kit::client::Server, copies: &[Value]) -> Result<(), (bool, String)> {
++    for (n, copy) in copies.iter().enumerate() {
++        if let Err(e) = dst.write_long("POST", "/api/experimental/session/import", Some(copy.clone()), 180).await {
++            for done in copies[..n].iter().rev() {
++                if let Some(sid) = done.get("info").and_then(|i| i.get("id")).and_then(Value::as_str) {
++                    let _ = dst.delete_session(sid).await;
++                }
++            }
++            return Err((e.status() == Some(409), e.to_string()));
++        }
+     }
+     Ok(())
+ }
+ 
+-/// Same server: the server's own move (0023). Another server:
+-/// moves chat `id` (and its subagent chats) from `src` to project `project` on `dst`, keeping its
+-/// ids when it can: on another server it's imported as it is; on the same one a temporary copy
+-/// with new ids is imported first, then the original is deleted, re-imported with its own ids
+-/// in the new folder, and the temporary copy deleted. At every step a full copy exists. Returns
+-/// the chat's id after the move and a warning when it ended up with new ids.
++/// Same server: the server's own move (0023): the same chat changes folder. Another server: chat
++/// `id` and its subagent chats are imported there as they are (new ids only if one is taken there),
++/// the copy is confirmed, and only then is the original removed. Returns the chat's id after the
++/// move and a warning when it ended up with new ids.
+ async fn run(
+     src: &opencode_kit::client::Server,
+     dst: &opencode_kit::client::Server,
+@@ -228,51 +344,28 @@ async fn run(
+             })
+             .collect()
+     };
+-    let (final_id, warning) = if !same {
+-        // Another server: as it is; new ids only if they're taken there (it was moved back).
+-        match import_all(dst, &originals).await {
+-            Ok(()) => (id.to_owned(), None),
+-            Err(_) => {
+-                let mut ids = std::collections::HashMap::new();
+-                import_all(dst, &renewed(&mut ids)).await.map_err(|e| format!("importing it: {e}"))?;
+-                (ids.get(id).cloned().ok_or("the copy got no id")?, Some("Its id was taken on that server, so it got a new one.".to_owned()))
+-            }
+-        }
+-    } else {
+-        let mut ids = std::collections::HashMap::new();
+-        let temp = renewed(&mut ids);
+-        let temp_id = ids.get(id).cloned().ok_or("the copy got no id")?;
+-        import_all(dst, &temp).await.map_err(|e| format!("importing it: {e}"))?;
+-        dst.get(&format!("/api/session/{temp_id}")).await.map_err(|e| format!("checking the copy: {e}"))?;
+-        src.delete_session(id).await.map_err(|e| format!("the copy is in place, but removing the original failed: {e}"))?;
+-        match import_all(dst, &originals).await {
+-            Ok(()) => {
+-                // Best effort: the temporary copy (and its subagent chats) goes.
+-                let _ = dst.delete_session(&temp_id).await;
+-                (id.to_owned(), None)
+-            }
+-            Err(e) => (temp_id, Some(format!("It's moved, but with a new id (links to the old one won't find it): {e}"))),
++    // Fork (Tornos, fork.26): as it is; new ids only when one is taken there (it was moved back).
++    let (final_id, warning) = match import_all(dst, &originals).await {
++        Ok(()) => (id.to_owned(), None),
++        Err((true, _)) => {
++            let mut ids = std::collections::HashMap::new();
++            let copies = renewed(&mut ids);
++            import_all(dst, &copies).await.map_err(|(_, e)| format!("importing it: {e}"))?;
++            (ids.get(id).cloned().ok_or("the copy got no id")?, Some("Its id was taken on that server, so it got a new one.".to_owned()))
+         }
++        Err((false, e)) => return Err(format!("importing it: {e}")),
+     };
+-    if same {
+-        // The original is gone already.
+-    } else {
+-        src.delete_session(id).await.map_err(|e| format!("it's in place on {}, but removing the original failed: {e}", names.1))?;
+-    }
++    // The original goes only once the copy is confirmed there.
++    dst.get(&format!("/api/session/{final_id}"))
++        .await
++        .map_err(|e| format!("the copy on {} couldn't be confirmed, so the original stays: {e}", names.1))?;
++    src.delete_session(id).await.map_err(|e| format!("it's in place on {}, but removing the original failed: {e}", names.1))?;
+     // A standing note, so the AI knows where the paths in its history point.
+-    let note = if same {
+-        format!(
+-            "This chat was moved from the folder {old_folder} to {folder} (both on the server {}). Paths in earlier messages refer to {old_folder}; \
+-             the files there were not moved. Work in {folder} from now on unless asked otherwise.",
+-            names.0
+-        )
+-    } else {
+-        format!(
+-            "This chat was moved from the server {} (folder {old_folder}) to the server {} (folder {folder}). Paths in earlier messages refer to \
+-             {old_folder} on {}; those files were not moved and aren't reachable from here. Work in {folder} on this server from now on.",
+-            names.0, names.1, names.0
+-        )
+-    };
++    let note = format!(
++        "This chat was moved from the server {} (folder {old_folder}) to the server {} (folder {folder}). Paths in earlier messages refer to \
++         {old_folder} on {}; those files were not moved and aren't reachable from here. Work in {folder} on this server from now on.",
++        names.0, names.1, names.0
++    );
+     let _ = dst
+         .write("PUT", &format!("/api/experimental/session/{final_id}/instructions/entries/tornos-moved"), Some(json!({ "value": note })))
+         .await;
+@@ -306,12 +399,30 @@ pub fn chat_project(s: &App, uid: &str) -> Option<(ServerKey, String)> {
+ 
+ /// A new chat in project `project`'s folder on `server` (switching the window to that server).
+ pub fn new_session(s: &mut App, server: &ServerKey, project: &str, tx: &mut Tx) {
+-    if *server != *crate::servers::runtime::active(s) {
+-        crate::servers::runtime::switch(s, server);
+-    }
+-    let dir = s.projects.iter().find(|p| p.id == project).map(|p| p.directory.clone());
+-    match dir {
+-        Some(dir) => s.new_session_in(&dir, tx),
+-        None => crate::status_toast::fail(s, "Couldn't start a chat there", "The project isn't loaded yet; try again in a moment."),
++    // Fork (Tornos, fork.27): the project's folder from a chat of it (any server), else from its
++    // server; then a draft there, which switches server itself (`open_draft_in`). Reading
++    // `s.projects` right after a switch read the old server's projects.
++    let (input, _) = super::cached_view(s);
++    let dir = input
++        .sessions
++        .iter()
++        .find(|x| x.server == *server && x.project_id.as_deref() == Some(project))
++        .map(|x| x.directory.as_str().to_owned())
++        .or_else(|| (*server == *crate::servers::runtime::active(s)).then(|| s.projects.iter().find(|p| p.id == project).map(|p| p.directory.clone())).flatten());
++    if let Some(dir) = dir {
++        crate::projects::ProjectsHost::open_draft_in(s, server, &dir, tx);
++        return;
+     }
++    let Some(live) = crate::servers::runtime::live_server_for_key(s, server) else {
++        crate::status_toast::fail(s, "Couldn't start a chat there", "Its server isn't connected.");
++        return;
++    };
++    let (server, project) = (server.clone(), project.to_owned());
++    s.job_async(move |_| async move {
++        let dir = live.projects().await.ok().and_then(|ps| ps.into_iter().find(|p| p.id == project).map(|p| p.directory));
++        Box::new(move |s: &mut App, tx: &mut Tx| match dir {
++            Some(dir) => crate::projects::ProjectsHost::open_draft_in(s, &server, &dir, tx),
++            None => crate::status_toast::fail(s, "Couldn't start a chat there", "The project isn't on its server any more."),
++        }) as crate::jobs::Apply
++    });
+ }
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs b/packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs
+new file mode 100644
+index 00000000..ac3d21db
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs
+@@ -0,0 +1,68 @@
++//! Fork (Tornos): Needs you, in the sidebar under Home: the chats the taskbar badge counts
++//! (`windows::taskbar`, the same scan), so the list and the number always agree. Waiting on you
++//! (a permission or a question) first, then failed, then finished and not opened yet; each with its
++//! project and how long ago. Picking one opens it, which takes it off, as it does the badge.
++
++use rune::{PopupAnchor, Tx};
++
++use crate::App;
++use crate::popup::{self, Item, Menu};
++use crate::windows::taskbar::{NeedKind, NeedsYou};
++
++/// The sidebar button's key (the list opens under it).
++pub const KEY: &str = "nav-needs-you";
++
++/// How many chats need you (the badge's own number, plugins' additions aside).
++pub fn count(s: &App) -> usize {
++    s.needs_you().len()
++}
++
++/// Opens the list under the button.
++pub fn open(s: &mut App, tx: &mut Tx) {
++    let list: Vec<NeedsYou> = s.needs_you();
++    let (input, _) = super::cached_view(s);
++    let now = input.now;
++    let mut menu = Menu::new("Needs you").min_width(320.0).rows_before_scroll(16.0);
++    if list.is_empty() {
++        menu = menu.item(Item::new("none", "Nothing needs you right now").detail());
++    }
++    let mut targets: Vec<(opencode_kit::servers::ServerKey, String)> = Vec::with_capacity(list.len());
++    for (kind, title) in [(NeedKind::Waiting, "Waiting on you"), (NeedKind::Failed, "Failed"), (NeedKind::Finished, "Finished, not opened yet")] {
++        // (when, title, folder, project, target)
++        let mut rows: Vec<(i64, String, Option<(String, String)>, (opencode_kit::servers::ServerKey, String))> = Vec::new();
++        for n in list.iter().filter(|n| n.kind == kind) {
++            let uid = crate::tabs::session_uid(&n.server, &n.id);
++            let nav = input.sessions.iter().find(|x| &*x.uid == uid.as_str());
++            let tab = s.tab(&uid);
++            let name = nav.map(|x| x.title.to_string()).filter(|t| !t.is_empty()).or_else(|| tab.map(|t| t.title.clone())).unwrap_or_else(|| "Untitled".to_owned());
++            let when = nav.map(|x| x.request_since.unwrap_or(x.activity)).unwrap_or(0);
++            let project = nav.map(|x| (x.directory.as_str().to_owned(), x.project_name.to_string()));
++            rows.push((when, name, project, (n.server.clone(), n.id.clone())));
++        }
++        if rows.is_empty() {
++            continue;
++        }
++        rows.sort_by(|a, b| b.0.cmp(&a.0));
++        menu = menu.group(title);
++        for (when, name, project, target) in rows {
++            let mut item = Item::new(format!("ny:{}", targets.len()), name);
++            if let Some((dir, pname)) = project {
++                item = item.project(dir).hint(pname);
++            }
++            if when > 0 {
++                // The sidebar's own ages ("now", "5m", "2h"), not the automations' "in 0 seconds".
++                item = item.note(super::row::short_age(now, when));
++            }
++            menu = menu.item(item);
++            targets.push(target);
++        }
++    }
++    tx.instant();
++    popup::open(s, menu, PopupAnchor::Key(KEY.into()), tx, move |s: &mut App, picked, tx| {
++        tx.instant();
++        let Some(i) = picked.and_then(|p| p.strip_prefix("ny:")).and_then(|i| i.parse::<usize>().ok()) else { return };
++        if let Some((server, id)) = targets.get(i) {
++            crate::surfaces::automations::open_session(s, server, id, tx);
++        }
++    });
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs b/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
+index 843ccb98..a59f5897 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
+@@ -273,10 +273,9 @@ pub(super) fn open_session_menu(
+     if !pinned && !archived && !id.is_empty() {
+         menu = menu.submenu("sec:add", t!("rune.sections.addTo"), crate::view::sidebar::sections::session_add_to(s, uid));
+     }
+-    // Fork (Tornos): Move to project ▸ (re-created there with its ids; the original removed).
+-    let (move_menu, move_targets) = super::move_chat::menu(s, server, id);
+-    if !archived && !id.is_empty() && !move_targets.is_empty() {
+-        menu = menu.submenu("mv", "Move to project", move_menu);
++    // Fork (Tornos): Move to project… (a list you can type in, by server, its own server first).
++    if !archived && !id.is_empty() {
++        menu = menu.item(Item::new("mv:open", "Move to project\u{2026}"));
+     }
+     // Fork (Tornos): a chat dragged into a place of its own goes back to newest-first.
+     if super::chat_order::placed(s, uid) {
+@@ -315,8 +314,12 @@ pub(super) fn open_session_menu(
+             ),
+             hide if apply_hide(s, &srv, &sid, activity, hide, tx) => {}
+             section if section.starts_with("sec:") && crate::view::sidebar::sections::run_session_menu(s, &suid, section, tx) => {}
+-            mv if mv.starts_with(super::move_chat::PICK) => {
+-                if let Some((to, project, name)) = mv[super::move_chat::PICK.len()..].parse::<usize>().ok().and_then(|i| move_targets.get(i)) {
++            "mv:open" => {
++                let (input, _) = super::cached_view(s);
++                let own = input.sessions.iter().find(|x| x.server == srv && x.id.as_str() == sid).and_then(|x| x.project_id.as_deref().map(|p| (srv.clone(), p.to_owned())));
++                let (srv, sid, suid) = (srv.clone(), sid.clone(), suid.clone());
++                let first = srv.clone();
++                super::move_chat::pick(s, "Move to project", &first, own, press, tx, move |s: &mut App, to, project, name, tx| {
+                     if *to == srv {
+                         // Within one server: the server's own move, at once (picking it was deliberate).
+                         super::move_chat::start(s, &srv, &sid, to, project, name);
+@@ -325,7 +328,7 @@ pub(super) fn open_session_menu(
+                         let ask = super::chat_drag::Ask::from_menu(&suid, &srv, &sid, to, project, name, [press.x, press.y]);
+                         super::chat_drag::confirm_move(s, ask, tx);
+                     }
+-                }
++                });
+             }
+             "delete" => s.ask_delete_on(&srv, &sid),
+             other => crate::session_menu::run(s, &target, other, tx),
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs b/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
+new file mode 100644
+index 00000000..aec65937
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
+@@ -0,0 +1,630 @@
++//! Fork (Tornos): sections and manual chat order kept on each chat's server, in the chat's own
++//! `metadata.tornos` (`{ "section": "Deploys", "sectionOrder": 0, "position": 2 }`), so every
++//! device on that server shows the same sections and agents can set them (`oc-section`).
++//!
++//! The sidebar keeps working on the local sections document (`sidebar.sections`) and manual order
++//! (`sidebar.chatOrder`); this module reconciles them with the servers:
++//! - **In:** a chat whose tag in the list changed since this window last saw it (another device, an
++//!   agent) moves to the same-named section of its project (made when missing), or out of any.
++//!   Compared with the last tag *seen*, never with what this window wrote, so a list that hasn't
++//!   caught up with a write yet never undoes it.
++//! - **Out:** a chat whose place here differs from what its server holds is written: read, merge
++//!   into its `metadata`, write (`PATCH /api/session/{id}`), one chat at a time per server. Writes
++//!   wait in a saved queue until done, so a rename that stopped halfway finishes on the next launch.
++//! - **Rules:** a section is per project (a local one spanning projects is split); its place among
++//!   its project's sections is the lowest `sectionOrder` of its chats; names are trimmed and compared
++//!   case-insensitively; subagent chats are never written (they show under their parent).
++//! - **First run on a server (upload):** this device's sections go to chats with none on the server;
++//!   a chat already in a section there keeps it (counted and told once). The old local sections are
++//!   saved once as a backup (`tornos.sectionsBackup`).
++//! - **Old servers:** a server that refuses `metadata` (HTTP 400/422) keeps its sections on this
++//!   device, as before.
++
++use std::collections::{HashMap, HashSet};
++use std::rc::Rc;
++use std::time::Duration;
++
++use opencode_kernel::Slot;
++use opencode_kit::model::{TornosTag, normalize_section};
++use opencode_kit::servers::ServerKey;
++use rune::Tx;
++use serde_json::{Value, json};
++
++use super::model::NavSession;
++use crate::App;
++use crate::tabs::sections as sec;
++
++const GLOBAL: &str = "opencode.global.dat";
++const MIGRATED: &str = "tornos.sectionsMigrated";
++const QUEUE: &str = "tornos.sectionWrites";
++const BACKUP: &str = "tornos.sectionsBackup";
++/// How long a write that failed for a passing reason (no connection) waits before it's tried again.
++const RETRY: f64 = 30.0;
++
++/// Where a queued write is.
++#[derive(Clone, Copy, Debug, PartialEq)]
++enum WriteState {
++    /// Waiting to go (not before the time given, after a failed try).
++    Queued { not_before: f64 },
++    /// On its way to the server.
++    Sending,
++}
++
++#[derive(Clone, Debug, PartialEq)]
++struct Write {
++    server: ServerKey,
++    id: String,
++    uid: String,
++    tag: Option<TornosTag>,
++    /// The first upload from this device: leave a chat alone if it's in a section on the server.
++    only_if_empty: bool,
++    state: WriteState,
++}
++
++/// What a write came to.
++enum Outcome {
++    /// The server holds `tag` now.
++    Done(Option<TornosTag>),
++    /// First upload: the chat already had a section on the server, which it keeps.
++    Kept,
++    /// The chat is gone.
++    Gone,
++    /// The server can't store sections (an old server).
++    Refused,
++    /// Not now (no connection, a timeout): later.
++    Retry,
++}
++
++#[derive(Default)]
++pub struct SyncState {
++    loaded: bool,
++    /// Each chat's tag as the list last showed it (`uid`).
++    seen: HashMap<String, Option<TornosTag>>,
++    /// Each chat's tag as its server holds it, as far as this window knows.
++    known: HashMap<String, Option<TornosTag>>,
++    queue: Vec<Write>,
++    /// Servers this device's sections were uploaded to.
++    migrated: Vec<String>,
++    /// Servers that refused `metadata`: their sections stay on this device.
++    refused: HashSet<String>,
++    /// The list, sections and order the last pass worked from.
++    stamp: Option<(usize, usize, u64, u64)>,
++    /// Bumped by a finished write.
++    generation: u64,
++    /// Chats that were in a section on the server already at the first upload (told once).
++    conflicts: usize,
++    /// The section a person removed on purpose (no "it had no chats left" for it).
++    removing: Option<String>,
++    /// Sections holding server chats at the last pass, by id, with their names.
++    had: Vec<(String, String)>,
++    /// When each server's chats were first in the list this launch (`now`, seconds).
++    first_seen: HashMap<String, f64>,
++    /// Fork (fork.35): chats put in a section here as they started (a draft's): on first sight a
++    /// server with no section for them yet doesn't take them out.
++    fresh: HashSet<String>,
++    /// The sections slot's version and the fingerprint taken at it: hashed again only when the
++    /// slot was touched (fork.27), not on every tick.
++    print: Option<(u64, u64)>,
++}
++
++pub static SYNC: Slot<SyncState> = Slot::new_untracked_mut();
++
++fn st(s: &mut App) -> &mut SyncState {
++    s.kernel.slots.get_or_default_mut_untracked(&SYNC)
++}
++
++/// Section `id` is being removed on purpose.
++/// Fork (fork.35): chat `uid` was just put in a section here (see `SyncState::fresh`).
++pub(crate) fn fresh(s: &mut App, uid: &str) {
++    st(s).fresh.insert(uid.to_owned());
++}
++
++pub(crate) fn removing(s: &mut App, id: &str) {
++    st(s).removing = Some(id.to_owned());
++}
++
++fn same_name(a: &str, b: &str) -> bool {
++    a.eq_ignore_ascii_case(b) || a.to_lowercase() == b.to_lowercase()
++}
++
++fn load(s: &mut App) {
++    let migrated: Vec<String> = crate::storage::json(GLOBAL, MIGRATED)
++        .and_then(|v| v["servers"].as_array().map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_owned)).collect()))
++        .unwrap_or_default();
++    let queue: Vec<Write> = crate::storage::json(GLOBAL, QUEUE)
++        .and_then(|v| {
++            v["writes"].as_array().map(|a| {
++                a.iter()
++                    .filter_map(|w| {
++                        Some(Write {
++                            server: ServerKey::new(w["server"].as_str()?),
++                            id: w["id"].as_str()?.to_owned(),
++                            uid: w["uid"].as_str()?.to_owned(),
++                            tag: TornosTag::parse(&json!({ "tornos": w["tag"] })).map(|b| *b),
++                            only_if_empty: w["onlyIfEmpty"].as_bool().unwrap_or(false),
++                            state: WriteState::Queued { not_before: 0.0 },
++                        })
++                    })
++                    .collect()
++            })
++        })
++        .unwrap_or_default();
++    // Before the first upload anywhere: the local sections and order, kept once.
++    if migrated.is_empty() && crate::storage::json(GLOBAL, BACKUP).is_none() {
++        let doc = sec::state(s).doc.to_json();
++        let order: serde_json::Map<String, Value> = sec::state(s).chat_order.iter().map(|(k, v)| (k.clone(), json!(v))).collect();
++        crate::storage::set_json(GLOBAL, BACKUP, &json!({ "v": 1, "sections": doc, "chatOrder": order }));
++    }
++    let sync = st(s);
++    sync.migrated = migrated;
++    sync.queue = queue;
++    sync.loaded = true;
++}
++
++fn save_queue(s: &mut App) {
++    let writes: Vec<Value> = st(s)
++        .queue
++        .iter()
++        .map(|w| json!({ "server": w.server.as_str(), "id": w.id, "uid": w.uid, "tag": w.tag.as_ref().and_then(TornosTag::to_json), "onlyIfEmpty": w.only_if_empty }))
++        .collect();
++    crate::storage::set_json(GLOBAL, QUEUE, &json!({ "v": 1, "writes": writes }));
++}
++
++/// The sections' names and members, hashed: a local change shows as a new value.
++fn fingerprint(doc: &sec::Doc) -> u64 {
++    use std::hash::{Hash, Hasher};
++    let mut h = rustc_hash::FxHasher::default();
++    for x in &doc.sections {
++        x.id.hash(&mut h);
++        x.name.hash(&mut h);
++        x.members.hash(&mut h);
++    }
++    h.finish()
++}
++
++/// A chat's server and project (root chats on servers that keep sections).
++type Place = (ServerKey, Rc<str>);
++
++/// `sections.poll`: one reconcile pass when the list, the sections or the order changed.
++pub(crate) fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
++    if !s.persists() {
++        return false;
++    }
++    if !st(s).loaded {
++        load(s);
++    }
++    let input = super::cached_or_collect_input(s);
++    let version = s.kernel.slots.version(&sec::SECTIONS);
++    let print = match st(s).print {
++        Some((v, f)) if v == version => f,
++        _ => {
++            let f = fingerprint(&sec::state(s).doc);
++            st(s).print = Some((version, f));
++            f
++        }
++    };
++    let stamp = (Rc::as_ptr(&input) as *const () as usize, Rc::as_ptr(&sec::state(s).chat_order) as *const () as usize, print, st(s).generation);
++    let due = st(s).queue.iter().any(|w| matches!(w.state, WriteState::Queued { not_before } if not_before > 0.0 && not_before <= now));
++    if st(s).stamp == Some(stamp) && !due {
++        return false;
++    }
++    st(s).stamp = Some(stamp);
++    pass(s, &input.sessions, now, tx)
++}
++
++fn pass(s: &mut App, sessions: &[Rc<NavSession>], now: f64, tx: &mut Tx) -> bool {
++    let mut sync = std::mem::take(st(s));
++    // Root chats on servers that keep sections and are connected.
++    let mut live: HashMap<ServerKey, bool> = HashMap::new();
++    let roots: Vec<&NavSession> = sessions
++        .iter()
++        .map(|r| &**r)
++        .filter(|n| n.parent_id.is_none() && n.project_id.is_some() && !sync.refused.contains(n.server.as_str()))
++        .filter(|n| *live.entry(n.server.clone()).or_insert_with(|| crate::servers::runtime::live_server_for_key(s, &n.server).is_some()))
++        .collect();
++    let place: HashMap<&str, Place> = roots.iter().map(|n| (&*n.uid, (n.server.clone(), n.project_id.clone().unwrap_or_else(|| Rc::from(""))))).collect();
++    let queued: HashSet<String> = sync.queue.iter().map(|w| w.uid.clone()).collect();
++    let migrated = |sync: &SyncState, srv: &ServerKey| sync.migrated.iter().any(|m| m == srv.as_str());
++
++    let mut doc = sec::state(s).doc.clone();
++    let mut order: HashMap<String, Vec<String>> = (*sec::state(s).chat_order).clone();
++    let doc0 = doc.clone();
++    let order0 = order.clone();
++
++    // A section is per project: one spanning projects becomes one per project; and it sits where its chats are.
++    let mut split: Vec<sec::Section> = Vec::new();
++    for x in &mut doc.sections {
++        let mut groups: Vec<(Place, Vec<String>)> = Vec::new();
++        for m in &x.members {
++            if let Some(p) = place.get(m.as_str()) {
++                match groups.iter_mut().find(|g| g.0 == *p) {
++                    Some(g) => g.1.push(m.clone()),
++                    None => groups.push((p.clone(), vec![m.clone()])),
++                }
++            }
++        }
++        if groups.is_empty() {
++            continue;
++        }
++        x.home = None;
++        for (_, members) in groups.into_iter().skip(1) {
++            x.members.retain(|m| !members.contains(m));
++            split.push(sec::Section { id: crate::windows::store::new_id(), name: x.name.clone(), collapsed: x.collapsed, members, home: None });
++        }
++    }
++    doc.sections.extend(split);
++    // Two sections of one project with the same name (case aside) are one: the first keeps both's chats.
++    let mut i = 0;
++    while i < doc.sections.len() {
++        let here = doc.sections[i].members.iter().find_map(|m| place.get(m.as_str()).cloned());
++        if let Some(p) = here {
++            let name = doc.sections[i].name.clone();
++            let mut j = i + 1;
++            while j < doc.sections.len() {
++                let twin = same_name(&doc.sections[j].name, &name)
++                    && doc.sections[j].members.iter().find_map(|m| place.get(m.as_str()).cloned()).as_ref() == Some(&p);
++                if twin {
++                    let moved = doc.sections.remove(j);
++                    doc.sections[i].members.extend(moved.members);
++                } else {
++                    j += 1;
++                }
++            }
++        }
++        i += 1;
++    }
++
++    // In: what changed on the servers.
++    let mut moved_order = false;
++    let mut moved_pos = false;
++    for n in &roots {
++        let uid = &*n.uid;
++        if queued.contains(uid) {
++            continue;
++        }
++        let t: Option<TornosTag> = n.tornos.as_deref().cloned();
++        let apply = match sync.seen.get(uid) {
++            Some(prev) if *prev == t => continue,
++            Some(prev) => {
++                moved_order |= prev.as_ref().and_then(|p| p.section_order) != t.as_ref().and_then(|x| x.section_order);
++                moved_pos |= prev.as_ref().and_then(|p| p.position) != t.as_ref().and_then(|x| x.position);
++                true
++            }
++            // First sight this launch: the server's word once uploaded; before that only where it has one.
++            None if sync.fresh.remove(uid) && t.as_ref().map_or(true, |x| x.section.is_none()) => false,
++            None => {
++                let has = t.as_ref().is_some_and(|x| x.section.is_some());
++                if !migrated(&sync, &n.server) && has {
++                    let local = doc.section_of(uid).map(|x| x.name.clone());
++                    if local.is_some_and(|l| !same_name(&l, t.as_ref().and_then(|x| x.section.as_deref()).unwrap_or_default())) {
++                        sync.conflicts += 1;
++                    }
++                }
++                migrated(&sync, &n.server) || has || t.as_ref().is_some_and(|x| x.position.is_some())
++            }
++        };
++        sync.seen.insert(uid.to_owned(), t.clone());
++        if !apply {
++            sync.known.insert(uid.to_owned(), t);
++            continue;
++        }
++        moved_order |= t.as_ref().is_some_and(|x| x.section_order.is_some());
++        moved_pos |= t.as_ref().is_some_and(|x| x.position.is_some()) || order.values().any(|l| l.iter().any(|u| u == uid));
++        let want = t.as_ref().and_then(|x| x.section.as_deref());
++        let here = place.get(uid).cloned();
++        let cur = doc.section_of(uid).map(|x| x.id.clone());
++        let fits = |x: &sec::Section, name: &str| {
++            same_name(&x.name, name) && x.members.iter().any(|m| m != uid && place.get(m.as_str()) == here.as_ref())
++        };
++        let stays = match (cur.as_deref().and_then(|c| doc.get(c)), want) {
++            (Some(x), Some(name)) => same_name(&x.name, name),
++            (None, None) => true,
++            _ => false,
++        };
++        if !stays {
++            doc.pull(&[uid.to_owned()]);
++            if let Some(name) = want {
++                match doc.sections.iter_mut().find(|x| fits(x, name)) {
++                    Some(x) => x.members.push(uid.to_owned()),
++                    None => doc.sections.push(sec::Section {
++                        id: crate::windows::store::new_id(),
++                        name: name.to_owned(),
++                        collapsed: false,
++                        members: vec![uid.to_owned()],
++                        home: None,
++                    }),
++                }
++            }
++        }
++        sync.known.insert(uid.to_owned(), t);
++    }
++
++    let section_place = |doc: &sec::Doc, id: &str| -> Option<Place> {
++        doc.get(id).and_then(|x| x.members.iter().find_map(|m| place.get(m.as_str()).cloned()))
++    };
++    // A section's place among its project's sections: the lowest `sectionOrder` of its chats.
++    if moved_order {
++        let mut by_place: HashMap<Place, Vec<usize>> = HashMap::new();
++        for (i, x) in doc.sections.iter().enumerate() {
++            if let Some(p) = section_place(&doc, &x.id) {
++                by_place.entry(p).or_default().push(i);
++            }
++        }
++        for slots in by_place.into_values() {
++            let rank = |i: usize| {
++                doc.sections[i].members.iter().filter_map(|m| sync.known.get(m.as_str()).cloned().flatten().and_then(|t| t.section_order)).min().unwrap_or(i64::MAX)
++            };
++            let mut sorted = slots.clone();
++            sorted.sort_by_key(|&i| (rank(i), i));
++            let picked: Vec<sec::Section> = sorted.iter().map(|&i| doc.sections[i].clone()).collect();
++            for (slot, x) in slots.into_iter().zip(picked) {
++                doc.sections[slot] = x;
++            }
++        }
++    }
++    let list_key = |doc: &sec::Doc, uid: &str| -> Option<String> {
++        match doc.section_of(uid) {
++            Some(x) => Some(sec::sessions::list_id(&x.id)),
++            None => place.get(uid).map(|(srv, pid)| format!("{}\0{}", srv.as_str(), pid)),
++        }
++    };
++    // Manual positions from the servers: each list rebuilt from them.
++    if moved_pos {
++        let synced: HashSet<&str> = roots.iter().map(|n| &*n.uid).filter(|u| !queued.contains(*u)).collect();
++        for l in order.values_mut() {
++            l.retain(|u| !synced.contains(u.as_str()));
++        }
++        let mut lists: HashMap<String, Vec<(i64, String)>> = HashMap::new();
++        for u in &synced {
++            if let Some(p) = sync.known.get(*u).cloned().flatten().and_then(|t| t.position)
++                && let Some(k) = list_key(&doc, u)
++            {
++                lists.entry(k).or_default().push((p, (*u).to_owned()));
++            }
++        }
++        for (k, mut v) in lists {
++            v.sort();
++            order.entry(k).or_default().extend(v.into_iter().map(|x| x.1));
++        }
++        order.retain(|_, l| !l.is_empty());
++    }
++
++    // Out: where each chat is here, against what its server holds.
++    let mut rank_in_place: HashMap<String, i64> = HashMap::new();
++    let mut counted: HashMap<Place, i64> = HashMap::new();
++    for x in &doc.sections {
++        if let Some(p) = section_place(&doc, &x.id) {
++            let n = counted.entry(p).or_insert(0);
++            rank_in_place.insert(x.id.clone(), *n);
++            *n += 1;
++        }
++    }
++    let mut writes: Vec<Write> = Vec::new();
++    for n in &roots {
++        let uid = &*n.uid;
++        if queued.contains(uid) {
++            continue;
++        }
++        let section = doc.section_of(uid);
++        let position = list_key(&doc, uid).and_then(|k| order.get(&k).and_then(|l| l.iter().position(|u| u == uid))).map(|i| i as i64);
++        let tag = TornosTag {
++            section: section.map(|x| Box::from(normalize_section(&x.name))).filter(|n: &Box<str>| !n.is_empty()),
++            section_order: section.and_then(|x| rank_in_place.get(&x.id).copied()),
++            position,
++        };
++        let want = (!tag.is_empty()).then_some(tag);
++        let have = sync.known.get(uid).cloned().flatten();
++        if want != have {
++            writes.push(Write {
++                server: n.server.clone(),
++                id: n.id.as_str().to_owned(),
++                uid: uid.to_owned(),
++                tag: want,
++                only_if_empty: !migrated(&sync, &n.server),
++                state: WriteState::Queued { not_before: 0.0 },
++            });
++        }
++    }
++    let wrote = !writes.is_empty();
++    sync.queue.extend(writes);
++
++    // A section that lost its last chat here goes: say so, unless it was removed on purpose.
++    let had_now: Vec<(String, String)> =
++        doc.sections.iter().filter(|x| x.members.iter().any(|m| place.contains_key(m.as_str()))).map(|x| (x.id.clone(), x.name.clone())).collect();
++    let gone: Vec<String> = sync
++        .had
++        .iter()
++        .filter(|(id, _)| !doc.sections.iter().any(|x| x.id == *id) && sync.removing.as_deref() != Some(id.as_str()))
++        // Gone before this pass (a change here), not by what came in from a server just now.
++        .filter(|(id, _)| doc0.get(id).is_none())
++        .map(|(_, name)| name.clone())
++        .collect();
++    sync.had = had_now;
++    sync.removing = None;
++
++    // First upload done on a server once nothing of it waits, and its list has come in: every chat
++    // this device has in a section on that server is in the list, or a minute has passed since its
++    // first chats came (what's still missing then is gone). Before that, a chat arriving late
++    // with no section on the server would be taken as "none" and pulled out of its section here.
++    for n in &roots {
++        sync.first_seen.entry(n.server.as_str().to_owned()).or_insert(now);
++    }
++    let present: HashSet<&str> = roots.iter().map(|n| &*n.uid).collect();
++    let mut newly: Vec<String> = Vec::new();
++    for n in &roots {
++        if migrated(&sync, &n.server) || sync.queue.iter().any(|w| w.server == n.server) || newly.iter().any(|m| m == n.server.as_str()) {
++            continue;
++        }
++        let tail = crate::tabs::session_uid(&n.server, "");
++        let ours = |m: &str| if tail.is_empty() { !m.contains('~') } else { m.ends_with(tail.as_str()) };
++        let all_here = doc0.sections.iter().flat_map(|x| x.members.iter()).filter(|m| ours(m)).all(|m| present.contains(m.as_str()));
++        let settled = sync.first_seen.get(n.server.as_str()).is_some_and(|t| now - *t >= 60.0);
++        if all_here || settled {
++            newly.push(n.server.as_str().to_owned());
++        }
++    }
++    // Chats no longer in a loaded server's list (deleted, archived away) are forgotten (fork.27):
++    // the maps don't grow for the app's life. One coming back is new again, and its server's word holds.
++    let tails: Vec<String> = roots.iter().map(|n| crate::tabs::session_uid(&n.server, "")).collect::<HashSet<_>>().into_iter().collect();
++    let forgotten = |uid: &str| {
++        !present.contains(uid) && !queued.contains(uid) && tails.iter().any(|t| if t.is_empty() { !uid.contains('~') } else { uid.ends_with(t.as_str()) })
++    };
++    sync.seen.retain(|uid, _| !forgotten(uid));
++    sync.known.retain(|uid, _| !forgotten(uid));
++    let conflicts = if newly.is_empty() { 0 } else { std::mem::take(&mut sync.conflicts) };
++    if !newly.is_empty() {
++        sync.migrated.extend(newly);
++        crate::storage::set_json(GLOBAL, MIGRATED, &json!({ "v": 1, "servers": sync.migrated }));
++    }
++
++    *st(s) = sync;
++    let mut redraw = false;
++    if doc != doc0 {
++        sec::update(s, |d| *d = doc);
++        redraw = true;
++    }
++    if order != order0 {
++        super::chat_order::replace(s, order);
++        redraw = true;
++    }
++    for name in gone {
++        crate::status_toast::succeed(s, format!("Section \u{201c}{name}\u{201d} was removed"), "It had no chats left.");
++    }
++    if conflicts > 0 {
++        crate::status_toast::succeed(
++            s,
++            format!("{conflicts} chat{} kept the section set on another device", if conflicts == 1 { "" } else { "s" }),
++            "Their server had them in a different section already. This PC's old sections are saved as a backup.",
++        );
++    }
++    if wrote || st(s).queue.iter().any(|w| matches!(w.state, WriteState::Queued { not_before } if not_before <= now)) {
++        save_queue(s);
++        send(s, now, tx);
++    }
++    redraw
++}
++
++/// Sends every write that's due, one job per server, its chats one after another.
++fn send(s: &mut App, now: f64, tx: &mut Tx) {
++    let mut by_server: HashMap<ServerKey, Vec<(String, String, Option<TornosTag>, bool)>> = HashMap::new();
++    let mut later: Option<f64> = None;
++    for w in &mut st(s).queue {
++        match w.state {
++            WriteState::Queued { not_before } if not_before <= now => {
++                w.state = WriteState::Sending;
++                by_server.entry(w.server.clone()).or_default().push((w.id.clone(), w.uid.clone(), w.tag.clone(), w.only_if_empty));
++            }
++            WriteState::Queued { not_before } => later = Some(later.map_or(not_before, |l: f64| l.min(not_before))),
++            WriteState::Sending => {}
++        }
++    }
++    if let Some(at) = later {
++        tx.wake_after(Duration::from_secs_f64((at - now).max(1.0)));
++    }
++    for (key, batch) in by_server {
++        let Some(srv) = crate::servers::runtime::live_server_for_key(s, &key) else {
++            for w in &mut st(s).queue {
++                if w.server == key && w.state == WriteState::Sending {
++                    w.state = WriteState::Queued { not_before: now + RETRY };
++                }
++            }
++            continue;
++        };
++        s.job_async(move |_| async move {
++            let mut results = Vec::with_capacity(batch.len());
++            for (id, uid, tag, only_if_empty) in batch {
++                let r = write_one(&srv, &id, tag.as_ref(), only_if_empty).await;
++                results.push((uid, r));
++            }
++            Box::new(move |s: &mut App, tx: &mut Tx| finished(s, &key, results, tx)) as crate::jobs::Apply
++        });
++    }
++}
++
++fn unwrap(v: Value) -> Value {
++    match v {
++        Value::Object(mut m) if m.contains_key("data") && !m.contains_key("id") => m.remove("data").unwrap_or(Value::Null),
++        other => other,
++    }
++}
++
++fn outcome_of(e: &opencode_kit::wire_error::WireError) -> Outcome {
++    match e.kind {
++        opencode_kit::wire_error::WireKind::Status { status: 404, .. } => Outcome::Gone,
++        opencode_kit::wire_error::WireKind::Status { status: 400 | 422, .. } => Outcome::Refused,
++        _ => Outcome::Retry,
++    }
++}
++
++/// Read, merge into its `metadata` (other keys kept), write.
++async fn write_one(srv: &opencode_kit::client::Server, id: &str, tag: Option<&TornosTag>, only_if_empty: bool) -> Outcome {
++    let cur = match srv.get(&format!("/api/session/{id}")).await {
++        Ok(v) => unwrap(v),
++        Err(e) => return outcome_of(&e),
++    };
++    let mut meta = cur.get("metadata").filter(|m| m.is_object()).cloned().unwrap_or_else(|| json!({}));
++    let have = TornosTag::parse(&meta).map(|b| *b);
++    if only_if_empty && have.as_ref().is_some_and(|h| h.section.is_some()) && have.as_ref() != tag {
++        return Outcome::Kept;
++    }
++    if have.as_ref() == tag {
++        return Outcome::Done(have);
++    }
++    if let Some(m) = meta.as_object_mut() {
++        // Fork (Tornos, fork.27): only our three keys change; any other key in `tornos` (a newer
++        // client's) stays. No keys left: no `tornos`.
++        let mut t = m.get("tornos").and_then(Value::as_object).cloned().unwrap_or_default();
++        for k in ["section", "sectionOrder", "position"] {
++            t.remove(k);
++        }
++        if let Some(Value::Object(new)) = tag.and_then(TornosTag::to_json) {
++            t.extend(new);
++        }
++        if t.is_empty() {
++            m.remove("tornos");
++        } else {
++            m.insert("tornos".into(), Value::Object(t));
++        }
++    }
++    match srv.write("PATCH", &format!("/api/session/{id}"), Some(json!({ "metadata": meta }))).await {
++        Ok(_) => Outcome::Done(tag.cloned()),
++        Err(e) => outcome_of(&e),
++    }
++}
++
++fn finished(s: &mut App, key: &ServerKey, results: Vec<(String, Outcome)>, tx: &mut Tx) {
++    let now = tx.clock();
++    let sync = st(s);
++    let mut refused = false;
++    for (uid, r) in results {
++        let Some(i) = sync.queue.iter().position(|w| w.uid == uid && w.state == WriteState::Sending) else { continue };
++        match r {
++            Outcome::Done(tag) => {
++                sync.queue.remove(i);
++                sync.known.insert(uid, tag);
++            }
++            Outcome::Kept => {
++                sync.queue.remove(i);
++                sync.conflicts += 1;
++                // Seen afresh: the server's section comes in on the next pass.
++                sync.seen.remove(&uid);
++                sync.known.remove(&uid);
++            }
++            Outcome::Gone => {
++                sync.queue.remove(i);
++                sync.seen.remove(&uid);
++                sync.known.remove(&uid);
++            }
++            Outcome::Refused => refused = true,
++            Outcome::Retry => sync.queue[i].state = WriteState::Queued { not_before: now + RETRY },
++        }
++    }
++    if refused {
++        // An old server: its sections stay on this device.
++        sync.refused.insert(key.as_str().to_owned());
++        sync.queue.retain(|w| w.server != *key);
++    }
++    sync.generation += 1;
++    save_queue(s);
++    tx.wake_after(Duration::ZERO);
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/source.rs b/packages/desktop/apps/desktop/src/shell/navigation/source.rs
+index 3f72850b..34b1d064 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/source.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/source.rs
+@@ -442,6 +442,7 @@ fn collect_server<'a>(
+                 && c.nav.archived == archived
+                 && c.nav.hidden == hidden
+                 && c.nav.hidden_at == hidden_at
++                && c.nav.tornos.as_deref() == info.tornos()
+             {
+                 sessions.push(Rc::clone(&c.nav));
+                 continue;
+@@ -453,6 +454,7 @@ fn collect_server<'a>(
+                 directory: c.nav.directory.share(), project_id: c.nav.project_id.clone(),
+                 project_name: Rc::clone(&c.nav.project_name), branch, detached, worktree: c.nav.worktree.clone(),
+                 running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
++                tornos: info.tornos().cloned().map(Box::new),
+             });
+             c.nav = Rc::clone(&updated);
+             sessions.push(updated);
+@@ -497,6 +499,7 @@ fn collect_server<'a>(
+             directory: info.directory.share(),
+             project_id, project_name, branch: branch_str.map(Rc::from), detached, worktree,
+             running_children, status: st, request_since, run_since, activity, archived, hidden, hidden_at,
++            tornos: info.tornos().cloned().map(Box::new),
+         });
+         sc.by_id.insert(
+             info.id.clone(),
+@@ -787,5 +790,6 @@ pub fn collect_input(s: &App) -> ViewInput {
+             .map(|x| UserSection { id: x.id.clone(), name: x.name.clone(), members: x.members.clone(), home: x.home.clone() })
+             .collect(),
+         chat_order: std::rc::Rc::clone(&crate::tabs::sections::state(s).chat_order),
++        active: crate::servers::runtime::active(s).clone(),
+     }
+ }
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+index 2c233344..447b9f13 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
+@@ -320,11 +320,16 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+     ];
+ 
+     let group_by = settings.group_by.effective(input.servers.len());
++    // Fork (Tornos, fork.36): Group by Server is Server › Area › Project › Section over every
++    // server; Group by Project is Area › Project › Section on this window's server only (other
++    // servers' chats still show in Pinned and the running tray).
++    let tree = matches!(group_by, GroupBy::Project | GroupBy::Server);
++    if matches!(group_by, GroupBy::Project) && input.servers.len() > 1 {
++        body_sessions.retain(|&idx| input.sessions[idx].server == input.active);
++    }
+     // Fork: sections waiting for their project, by (server, project id): a session of it (for the
+     // project's name) and each section's (id, name, sessions).
+     let mut user_under: FxHashMap<(String, String), (Option<usize>, Vec<(String, String, Vec<usize>)>)> = FxHashMap::default();
+-    // Fork: in Group by Server, sections waiting for their server, by server key.
+-    let mut user_by_server: FxHashMap<String, Vec<(String, String, Vec<usize>)>> = FxHashMap::default();
+     // A person's own sections sit right under the pins, above the automatic ones; a session in one
+     // shows only there.
+     if !input.user_sections.is_empty() {
+@@ -339,25 +344,18 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+             None => true,
+         });
+         for (u, list) in input.user_sections.iter().zip(lists) {
+-            // Fork: in Group by Server, a section on one server (or homed in a project there) nests in it.
+-            if matches!(group_by, GroupBy::Server) && u.home.as_deref() != Some("") {
+-                let srv = match u.home.as_deref().and_then(|h| h.split_once('\0')) {
+-                    Some((srv, _)) => Some(srv.to_owned()),
+-                    None => {
+-                        let mut keys = list.iter().map(|&i| input.sessions[i].server.as_str());
+-                        match keys.next() {
+-                            Some(first) if keys.all(|k| k == first) => Some(first.to_owned()),
+-                            _ => None,
+-                        }
+-                    }
++            // Fork (fork.36): Group by Project lists this server only: another server's section goes.
++            if matches!(group_by, GroupBy::Project) && input.servers.len() > 1 {
++                let elsewhere = match u.home.as_deref().and_then(|h| h.split_once('\0')) {
++                    Some((srv, _)) => srv != input.active.as_str(),
++                    None => !list.is_empty() && list.iter().all(|&i| input.sessions[i].server != input.active),
+                 };
+-                if let Some(srv) = srv {
+-                    user_by_server.entry(srv).or_default().push((u.id.clone(), u.name.clone(), list));
++                if elsewhere {
+                     continue;
+                 }
+             }
+-            // Fork: in Group by Project, a section whose sessions all share one project nests in it.
+-            let home = if !matches!(group_by, GroupBy::Project) || u.home.as_deref() == Some("") {
++            // Fork: in Group by Project or Server, a section whose sessions all share one project nests in it.
++            let home = if !tree || u.home.as_deref() == Some("") {
+                 None
+             } else if let Some((srv, pid)) = u.home.as_deref().and_then(|h| h.split_once('\0')) {
+                 Some(((srv.to_owned(), pid.to_owned()), list.first().copied()))
+@@ -414,7 +412,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+             specs.push(Spec::sessions("status:running", SectionKind::Group, Some(SectionHeading::Status(StatusBucket::Running)), build_entries(run, &cmp_started)));
+             specs.push(Spec::sessions("status:idle", SectionKind::Group, Some(SectionHeading::Status(StatusBucket::Idle)), build_entries(idle, &cmp_recent)));
+         }
+-        GroupBy::Project => {
++        GroupBy::Project | GroupBy::Server => {
+             struct ProjectBucket {
+                 rank: usize,
+                 server: Option<opencode_kit::servers::ServerKey>,
+@@ -491,7 +489,7 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+             });
+             // Fork: with more than one server, each server's areas and projects sit under it
+             // (stable: areas stay together inside a server), servers in Settings' order.
+-            let by_server = input.servers.len() > 1;
++            let by_server = matches!(group_by, GroupBy::Server);
+             if by_server {
+                 let pos = |b: &ProjectBucket| {
+                     b.server.as_ref().map_or(usize::MAX, |k| input.servers.iter().position(|srv| &srv.key == k).unwrap_or(input.servers.len()))
+@@ -624,62 +622,6 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
+                 }
+             }
+         }
+-        GroupBy::Server => {
+-            // Buckets borrow the server key: rank, name and section id are resolved once per server.
+-            let mut buckets: FxHashMap<&str, (usize, String, Vec<usize>)> = FxHashMap::default();
+-            for idx in body_sessions {
+-                let s = &input.sessions[idx];
+-                buckets
+-                    .entry(s.server.as_str())
+-                    .or_insert_with(|| {
+-                        let rank = input.servers.iter().position(|srv| srv.key == s.server).unwrap_or(input.servers.len());
+-                        let name = input.servers.get(rank).map_or_else(|| s.server.as_str().to_owned(), |srv| srv.name.clone());
+-                        (rank, name, Vec::new())
+-                    })
+-                    .2
+-                    .push(idx);
+-            }
+-            // Fork: a server whose chats are all in its sections still shows, as their parent.
+-            for srv in user_by_server.keys() {
+-                if let Some((rank, x)) = input.servers.iter().enumerate().find(|(_, x)| x.key.as_str() == srv.as_str()) {
+-                    buckets.entry(x.key.as_str()).or_insert_with(|| (rank, x.name.clone(), Vec::new()));
+-                }
+-            }
+-            let mut ordered: Vec<(String, _)> =
+-                buckets.into_iter().map(|(server, bucket)| (format!("server:{server}"), bucket)).collect();
+-            ordered.sort_unstable_by(|a, b| a.1.0.cmp(&b.1.0).then_with(|| rune::text::compare_names(&a.1.1, &b.1.1)).then_with(|| a.0.cmp(&b.0)));
+-            for (id, (_, name, list)) in ordered {
+-                let subs = user_by_server.remove(&id["server:".len()..]).unwrap_or_default();
+-                if subs.is_empty() || input.collapsed.contains(&id) {
+-                    // Folded, it holds its sections' sessions itself (keeps the selected row, counts the rest).
+-                    let mut all = list;
+-                    for (_, _, l) in subs {
+-                        all.extend(l);
+-                    }
+-                    specs.push(Spec::sessions(id, SectionKind::Group, Some(SectionHeading::Server { name }), build_entries(all, &cmp_recent)));
+-                    continue;
+-                }
+-                // Open: its header, its sections one level deeper, then its other chats (no header).
+-                let rest = format!("server-rows:{}", &id["server:".len()..]);
+-                let mut spec = Spec::sessions(id, SectionKind::Group, Some(SectionHeading::Server { name }), Vec::new());
+-                spec.keep = true;
+-                specs.push(spec);
+-                for (uid, uname, l) in subs {
+-                    let heading = SectionHeading::User { id: uid.clone(), name: uname };
+-                    let mut spec = Spec::sessions(crate::tabs::sections::sessions::list_id(&uid), SectionKind::User, Some(heading), manual_entries(&crate::tabs::sections::sessions::list_id(&uid), l));
+-                    spec.depth = 1;
+-                    specs.push(spec);
+-                }
+-                specs.push(Spec::sessions(rest, SectionKind::Group, None, build_entries(list, &cmp_recent)));
+-            }
+-            // Sections whose server isn't listed any more still show, at the top level.
+-            for (_, subs) in user_by_server.drain() {
+-                for (uid, uname, l) in subs {
+-                    let heading = SectionHeading::User { id: uid.clone(), name: uname };
+-                    specs.push(Spec::sessions(crate::tabs::sections::sessions::list_id(&uid), SectionKind::User, Some(heading), manual_entries(&crate::tabs::sections::sessions::list_id(&uid), l)));
+-                }
+-            }
+-        }
+         GroupBy::Date => {
+             let section_of = date_sectioner(input.now, opencode_i18n::date::week_start());
+             let mut lists: [Vec<usize>; 6] = Default::default();
+diff --git a/packages/desktop/apps/desktop/src/shell/tabs/actions.rs b/packages/desktop/apps/desktop/src/shell/tabs/actions.rs
+index 72291e3d..e81de527 100644
+--- a/packages/desktop/apps/desktop/src/shell/tabs/actions.rs
++++ b/packages/desktop/apps/desktop/src/shell/tabs/actions.rs
+@@ -554,7 +554,11 @@ impl App {
+     pub(crate) fn promote_draft(&mut self, id: &str, directory: &str, tx: &mut Tx) -> Option<String> {
+         let Route::Draft(draft) = (*self.route).clone() else { return None };
+         let idx = self.tabs.iter().position(|t| t.id == draft)?;
++        let old_uid = self.tabs[idx].uid();
+         self.tabs[idx] = Tab::session(id, "", directory);
++        // Fork (Tornos, fork.35): a draft put in a section (New session on a section) stays in it.
++        let new_uid = self.tabs[idx].uid();
++        crate::tabs::sections::sessions::rekey(self, &old_uid, &new_uid);
+         crate::view::sidebar::rows::start_at_top(self, tx);
+         self.promote_draft_blobs(&draft, id);
+         self.forget_draft_history(&draft);
+diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
+index 7b43a320..06c712b8 100644
+--- a/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
++++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
+@@ -128,6 +128,8 @@ impl Feature<App> for SidebarSectionsFeature {
+ 
+     fn register(&self, builder: &mut KernelBuilder<App>) {
+         builder.register_slot(&SECTIONS);
++        // Fork (Tornos): sections kept on the chats' servers.
++        builder.register_slot(&crate::shell::navigation::section_sync::SYNC);
+         builder.register_slot(&LIVE);
+         builder.register_slot(&BAND_FOCUS);
+         builder.schedule(crate::tick::stage::REACT_SHELL, "sidebar-sections.poll", poll);
+@@ -527,7 +529,10 @@ pub fn window_left(s: &mut App, tx: &mut Tx) {
+ fn poll(s: &mut App, now: f64, tx: &mut Tx) -> bool {
+     let active = on(s);
+     let named = active || in_recent(s);
+-    let mut changed = false;
++    // Fork (Tornos, fork.29): the sidebar's folded headers as they were left.
++    crate::shell::navigation::fold_memory::load_once(s);
++    // Fork (Tornos): sections and manual order kept on the chats' servers.
++    let mut changed = crate::shell::navigation::section_sync::poll(s, now, tx);
+     if !active {
+         {
+             let mut rects = s.kernel.slots.untracked(&LIVE).rects.borrow_mut();
+diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
+index 915ac8ba..9f4d77d3 100644
+--- a/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
++++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
+@@ -23,6 +23,25 @@ pub fn add(s: &mut App, uid: &str, id: &str) {
+     });
+ }
+ 
++/// Fork (Tornos, fork.35): draft `old` became session `new` (`promote_draft`): it keeps its place
++/// in its section, and the section sync keeps it there on first sight (`section_sync::fresh`).
++pub fn rekey(s: &mut App, old: &str, new: &str) {
++    if state(s).doc.section_of(old).is_none() {
++        return;
++    }
++    let (old, new) = (old.to_owned(), new.to_owned());
++    update(s, |d| {
++        for sec in &mut d.sections {
++            for m in &mut sec.members {
++                if *m == old {
++                    *m = new.clone();
++                }
++            }
++        }
++    });
++    crate::shell::navigation::section_sync::fresh(s, &new);
++}
++
+ /// A new section of session `uid`, after the others, its name field open in its header.
+ pub fn create(s: &mut App, uid: &str, tx: &mut Tx) {
+     let id = crate::windows::store::new_id();
+diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
+index 3960bda2..17be9b9e 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
+@@ -357,13 +357,15 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
+             session_view::scroller::device_scale().to_bits(),
+             crate::keymap::overrides::version(),
+             (home, automations_open, settings_open),
++            // Fork (Tornos): Needs you's number.
++            crate::shell::navigation::needs_you::count(s),
+         );
+         rune::region_with("sidebar-actions", actions_inputs, || {
+             col()
+                 .key("sidebar-actions")
+                 .w_full()
+                 .gap(3.0)
+-                .children(actions(p, home, automations_open))
++                .children(actions(p, home, automations_open, settings_open, crate::shell::navigation::needs_you::count(s)))
+         })
+     });
+     let header_slots = crate::plugin_host::sidebar_header_slots(s, p);
+@@ -439,7 +441,7 @@ fn native_header(s: &App, p: &Pal, lights_end: f32, header_slots: Vec<El>) -> El
+     rune::region_with("sidebar-header", inputs, || build_row(None))
+ }
+ 
+-fn actions(p: &Pal, home: bool, automations_open: bool) -> Vec<El> {
++fn actions(p: &Pal, home: bool, automations_open: bool, settings_open: bool, needs: usize) -> Vec<El> {
+     let new = action_row(p, "new", &ic::EDIT, t!("command.session.new"), crate::keymap::Bind::TabNew.keycaps(), false)
+         .matched(super::titlebar::NAV_NEW).matched_crop().motion(GLIDE)
+         .preserve_focus_on_press(true)
+@@ -460,7 +462,15 @@ fn actions(p: &Pal, home: bool, automations_open: bool) -> Vec<El> {
+     let automations = action_row(p, "vertical-tabs-automations", &crate::automations::CLOCK, t!("automations.title"), vec![], automations_open)
+         .matched(super::titlebar::NAV_AUTOMATIONS).matched_crop().motion(GLIDE)
+         .on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx));
+-    vec![new, home, search, automations]
++    // Fork (Tornos): Needs you and Settings, as in the Sessions list (`navigation::list`), under Home.
++    let mut needs_row = action_row(p, crate::shell::navigation::needs_you::KEY, &ic::NOTIFICATIONS, "Needs you", vec![], false);
++    if needs > 0 {
++        needs_row = needs_row.child(el().grow(1.0)).child(text(needs.to_string()).font(TextStyle::new(13.0, 540.0).lh(16.0)).color(p.text));
++    }
++    let needs_row = needs_row.on_press(crate::shell::navigation::needs_you::open);
++    let settings = action_row(p, "nav-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), vec![], settings_open)
++        .on_press(|s: &mut App, tx: &mut Tx| s.toggle_settings(tx));
++    vec![new, home, needs_row, settings, search, automations]
+ }
+ 
+ /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and
+diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
+index 3d14e3c0..e4a69b8a 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
+@@ -203,56 +203,48 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
+         .separator()
+         .item(Item::new("rename", t!("rune.sections.rename")))
+         .item(Item::new("toggle", if collapsed { t!("rune.sections.expand") } else { t!("rune.sections.collapse") }));
+-    // Fork: Move to > where Recent draws it (Group by Project): automatic, the top, or a project.
+-    let (input, _) = crate::shell::navigation::cached_view(s);
+-    let mut projects: Vec<(String, String, String)> = input
+-        .projects
+-        .iter()
+-        .map(|p| {
+-            let server = input.servers.iter().find(|x| x.key == p.server).map_or_else(|| p.server.as_str().to_owned(), |x| x.name.clone());
+-            (format!("{}\0{}", p.server.as_str(), p.id), p.name.to_string(), server)
+-        })
+-        .collect();
+-    projects.sort_by(|a, b| rune::text::compare_names(&a.1, &b.1).then_with(|| a.2.cmp(&b.2)));
+-    projects.dedup_by(|a, b| a.0 == b.0);
+-    let many = input.servers.len() > 1;
+-    let mut to = Menu::new(t!("rune.sections.moveTo"))
+-        .min_width(200.0)
+-        .item(Item::new("home:auto", "Automatic (where its chats are)").radio(section.home.is_none()))
+-        .item(Item::new("home:top", "Top of the list").radio(section.home.as_deref() == Some("")))
+-        .separator();
+-    for (i, (key, name, server)) in projects.iter().enumerate() {
+-        let mut item = Item::new(format!("home:p:{i}"), name.clone()).radio(section.home.as_deref() == Some(key.as_str()));
+-        if many {
+-            item = item.hint(server.clone());
+-        }
+-        to = to.item(item);
+-    }
+-    let menu = menu.submenu("home", "Move to", to).separator().item(Item::new("remove", t!("rune.sections.remove")));
++    // Fork (Tornos): Move to… > a project (a list you can type in, by server): the section's chats
++    // move there (on their own server, the server's move; to another server, copied over), and keep
++    // their section. Sections are per project, kept on the chats' server (`section_sync`).
++    let own = crate::shell::navigation::move_chat::section_project(s, id);
++    let menu = menu.item(Item::new("home", "Move to\u{2026}")).separator().item(Item::new("remove", t!("rune.sections.remove")));
+     tx.instant();
+     let id = id.to_owned();
++    let again = at.clone();
+     popup::open(s, menu, at, tx, move |s: &mut App, picked, tx| {
+         tx.instant();
+         match picked {
+             Some("rename") => sec::start_rename(s, &id, tx),
+             Some("toggle") => sec::sessions::fold(s, &id),
+-            Some("remove") => sec::remove_section(s, &id, tx),
++            Some("remove") => {
++                crate::shell::navigation::section_sync::removing(s, &id);
++                sec::remove_section(s, &id, tx);
++            }
+             Some("new-session") => {
+                 // Fork (Tornos): a new chat in the section's project, put in the section.
+                 match crate::shell::navigation::move_chat::section_project(s, &id) {
+                     Some((srv, project)) => crate::shell::navigation::move_chat::new_session(s, &srv, &project, tx),
+                     None => s.new_session(tx),
+                 }
+-                if let Some(uid) = s.current_tab() {
++                // Only the new draft (a project still being looked up opens none yet).
++                if let Some(uid) = s.current_tab().filter(|u| s.tabs.iter().any(|t| t.is_draft() && t.uid() == *u)) {
+                     sec::sessions::add(s, &uid, &id);
+                 }
+             }
+-            Some("home:auto") => sec::sessions::set_home(s, &id, None),
+-            Some("home:top") => sec::sessions::set_home(s, &id, Some(String::new())),
+-            Some(p) if p.starts_with("home:p:") => {
+-                if let Some((key, _, _)) = p["home:p:".len()..].parse::<usize>().ok().and_then(|i| projects.get(i)) {
+-                    sec::sessions::set_home(s, &id, Some(key.clone()));
+-                }
++            Some("home") => {
++                let first = own.as_ref().map_or_else(|| crate::servers::runtime::active(s).clone(), |(srv, _)| srv.clone());
++                let id = id.clone();
++                crate::shell::navigation::move_chat::pick(s, "Move its chats to", &first, own.clone(), again, tx, move |s: &mut App, to, pid, name, _tx| {
++                    let members = sec::state(s).doc.get(&id).map(|x| x.members.clone()).unwrap_or_default();
++                    let (input, _) = crate::shell::navigation::cached_view(s);
++                    let chats: Vec<(opencode_kit::servers::ServerKey, String)> = members
++                        .iter()
++                        .filter_map(|m| input.sessions.iter().find(|x| &*x.uid == m.as_str() && x.parent_id.is_none()))
++                        .filter(|x| !(x.server == *to && x.project_id.as_deref() == Some(pid)))
++                        .map(|x| (x.server.clone(), x.id.as_str().to_owned()))
++                        .collect();
++                    crate::shell::navigation::move_chat::start_many(s, chats, to, pid, name);
++                });
+             }
+             _ => {}
+         }
+@@ -277,7 +269,10 @@ pub(super) fn header(s: &mut App, id: &str, at: PopupAnchor, tx: &mut Tx) {
+         match picked {
+             Some("rename") => sec::start_rename(s, &id, tx),
+             Some("toggle") => sec::toggle(s, &id, tx),
+-            Some("remove") => sec::remove_section(s, &id, tx),
++            Some("remove") => {
++                crate::shell::navigation::section_sync::removing(s, &id);
++                sec::remove_section(s, &id, tx);
++            }
+             Some("close") => sec::close_tabs(s, &open, tx),
+             _ => {}
+         }
+diff --git a/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs b/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs
+index 2b1cb07a..7cc4ac5a 100644
+--- a/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs
++++ b/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs
+@@ -23,6 +23,30 @@
+ impl crate::App {
+     #[inline]
+     pub(crate) fn poll_taskbar(&mut self) {}
++
++    /// Fork (Tornos): no taskbar, so nothing it counts.
++    pub(crate) fn needs_you(&self) -> Vec<NeedsYou> {
++        Vec::new()
++    }
++}
++
++/// Fork (Tornos): why a chat the taskbar badge counts needs you.
++#[derive(Clone, Copy, Debug, PartialEq, Eq)]
++pub enum NeedKind {
++    /// A permission or a question waits on you.
++    Waiting,
++    /// Its run failed, and you haven't looked.
++    Failed,
++    /// Its run finished, and you haven't looked.
++    Finished,
++}
++
++/// Fork (Tornos): one chat the taskbar badge counts (`Needs you` in the sidebar).
++#[derive(Clone, Debug)]
++pub struct NeedsYou {
++    pub server: opencode_kit::servers::ServerKey,
++    pub id: String,
++    pub kind: NeedKind,
+ }
+ 
+ #[cfg(not(target_arch = "wasm32"))]
+@@ -35,6 +59,7 @@ mod native {
+     use rustc_hash::FxHashSet;
+ 
+     use crate::{App, TabStatus};
++    use super::{NeedKind, NeedsYou};
+ 
+     /// What the window's tabs need.
+     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+@@ -166,6 +191,17 @@ mod native {
+         /// `useWindowTabActivity` (opencode#65317) reads each tab on its own server. A tab on a server
+         /// the window isn't checked out on counts as its mark was when the window last read it there.
+         fn taskbar_summary(&self) -> Summary {
++            self.taskbar_scan(None)
++        }
++
++        /// Fork (Tornos): the chats the badge counts, each once (`Needs you` in the sidebar).
++        pub(crate) fn needs_you(&self) -> Vec<NeedsYou> {
++            let mut out = Vec::new();
++            self.taskbar_scan(Some(&mut out));
++            out
++        }
++
++        fn taskbar_scan(&self, mut out: Option<&mut Vec<NeedsYou>>) -> Summary {
+             let server = crate::servers::runtime::active(self);
+             let tabs = Tracked::untracked(&self.tabs);
+             let has_active_tabs = tabs.iter().any(|t| !t.is_draft() && t.server == *server);
+@@ -279,6 +315,12 @@ mod native {
+                     sum.waiting += u32::from(attention);
+                     sum.unread += u32::from(ended);
+                     sum.failed |= ended && failed;
++                    if let Some(o) = out.as_deref_mut()
++                        && (attention || ended)
++                    {
++                        let kind = if attention { NeedKind::Waiting } else if failed { NeedKind::Failed } else { NeedKind::Finished };
++                        o.push(NeedsYou { server: t.server.clone(), id: t.id.to_string(), kind });
++                    }
+                 }
+                 sum.busy |= busy;
+                 sum
+diff --git a/packages/desktop/crates/opencode-kit/src/model/mod.rs b/packages/desktop/crates/opencode-kit/src/model/mod.rs
+index 4e9865e0..bf83a8d9 100644
+--- a/packages/desktop/crates/opencode-kit/src/model/mod.rs
++++ b/packages/desktop/crates/opencode-kit/src/model/mod.rs
+@@ -60,7 +60,7 @@ pub use secret::{AttachedSecret, EnvSecretScope, EnvSecretSummary, SecretRequest
+ pub use plugin::{PluginFeatures, PluginGuiDescriptor, PluginInfo, PluginSource, PluginState, SkillInfo, parse_plugin, parse_plugin_gui, parse_plugins, parse_skill, parse_skills, plugin_labels};
+ pub use prose::{ProseText, ProseTopKind};
+ pub use reasoning::{ReasoningText, reasoning_heading};
+-pub use session::{BrowserGrant, SessionCold, SessionInfo, SessionOutcome, SessionRare};
++pub use session::{BrowserGrant, SessionCold, SessionInfo, SessionOutcome, SessionRare, TornosTag, normalize_section};
+ pub use tool::summary::WaitOutput;
+ pub use tool::{CODEMODE_LLM_TOOL, CODEMODE_SEARCH_TOOL, CollapsedCallStatus, CollapsedCallSummary, CustomInputSummary, ExecuteGroupFacts, ExecuteScriptCounts, ExecuteSummary, FLATTEN_THRESHOLD, FileChangeStatus, InputScanResult, JobIdField, PreparedToolCalled, PreparedToolFinish, PreparedToolPayload, PreparedToolProgress, ToolDiagnosticSummary, ToolFileSummary, ToolPayload, ToolPayloadBytes, ToolSummary, current_tool_name, is_chainable_patch, normalize_codemode_tool_name, one_line_prefix, release_tls_zstd_contexts, split_tool_namespace, tool_error_metadata};
+ pub use transcript::{TextAppendProof, Transcript, UNSEEN, message_created};
+diff --git a/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs b/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs
+index 67f1e580..b30134a1 100644
+--- a/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs
++++ b/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs
+@@ -48,6 +48,7 @@ pub fn parse_session(p: &Value) -> SessionInfo {
+         browser: BrowserGrant::of(&p["permissions"]),
+     };
+     info.set_workspace_id(p["location"]["workspaceID"].as_str().map(Box::from));
++    info.set_tornos(crate::model::TornosTag::parse(&p["metadata"]));
+     info
+ }
+ 
+diff --git a/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs b/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs
+index a30e5bab..2bb4d4aa 100644
+--- a/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs
++++ b/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs
+@@ -196,6 +196,8 @@ struct SessionFields {
+     revert: Option<Box<str>>,
+     fork_source: OptParentId,
+     browser: BrowserGrant,
++    /// Fork (Tornos): `metadata.tornos`.
++    tornos: Option<Box<crate::model::TornosTag>>,
+ }
+ 
+ impl Default for SessionFields {
+@@ -215,6 +217,7 @@ impl Default for SessionFields {
+             revert: None,
+             fork_source: OptParentId::NONE,
+             browser: BrowserGrant::Free,
++            tornos: None,
+         }
+     }
+ }
+@@ -270,7 +273,8 @@ impl SessionFields {
+                 self.fork_source = super::parse_fork_source(&map.next_value::<serde_json::Value>()?);
+             }
+             "metadata" => {
+-                map.next_value::<IgnoredAny>()?;
++                // Fork (Tornos): only its `tornos` part is kept.
++                self.tornos = crate::model::TornosTag::parse(&map.next_value::<serde_json::Value>()?);
+             }
+             "permissions" => {
+                 self.browser = map.next_value::<WirePermissions>()?.0;
+@@ -302,6 +306,7 @@ impl SessionFields {
+             browser: self.browser,
+         };
+         info.set_workspace_id(self.location.1);
++        info.set_tornos(self.tornos);
+         info
+     }
+ }
+diff --git a/packages/desktop/crates/opencode-kit/src/model/session.rs b/packages/desktop/crates/opencode-kit/src/model/session.rs
+index bcf32f52..bb8a0ed6 100644
+--- a/packages/desktop/crates/opencode-kit/src/model/session.rs
++++ b/packages/desktop/crates/opencode-kit/src/model/session.rs
+@@ -51,18 +51,69 @@ pub struct SessionRare {
+     pub fork_source: OptParentId,
+     /// Remote placement, even when the server itself runs locally.
+     pub workspace_id: Option<Box<str>>,
++    /// Fork (Tornos): the chat's place in the Tornos sidebar (`metadata.tornos`).
++    pub tornos: Option<Box<TornosTag>>,
++}
++
++/// Fork (Tornos): a chat's section and manual position, kept on its server in the chat's own
++/// `metadata.tornos` (`{ "section": "Deploys", "sectionOrder": 0, "position": 2 }`), so every
++/// device on that server shows the same sections and agents can set them (`oc-section`). A
++/// section is every chat of one project carrying the same name (case aside).
++#[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
++pub struct TornosTag {
++    pub section: Option<Box<str>>,
++    pub section_order: Option<i64>,
++    pub position: Option<i64>,
++}
++
++/// A section name as stored: trimmed, inner runs of spaces made one.
++pub fn normalize_section(name: &str) -> String {
++    name.split_whitespace().collect::<Vec<_>>().join(" ")
++}
++
++impl TornosTag {
++    /// The tag in a chat's `metadata`, when it has one.
++    pub fn parse(metadata: &Value) -> Option<Box<TornosTag>> {
++        let t = metadata.get("tornos")?;
++        let section = t.get("section").and_then(Value::as_str).map(normalize_section).filter(|n| !n.is_empty()).map(Box::from);
++        let section_order = section.as_ref().and_then(|_| t.get("sectionOrder").and_then(Value::as_i64));
++        let tag = TornosTag { section, section_order, position: t.get("position").and_then(Value::as_i64) };
++        (!tag.is_empty()).then(|| Box::new(tag))
++    }
++
++    pub const fn is_empty(&self) -> bool {
++        self.section.is_none() && self.section_order.is_none() && self.position.is_none()
++    }
++
++    /// `metadata.tornos` for this tag (`None` when empty).
++    pub fn to_json(&self) -> Option<Value> {
++        if self.is_empty() {
++            return None;
++        }
++        let mut m = serde_json::Map::new();
++        if let Some(n) = &self.section {
++            m.insert("section".into(), Value::from(&**n));
++        }
++        if let Some(o) = self.section_order {
++            m.insert("sectionOrder".into(), Value::from(o));
++        }
++        if let Some(p) = self.position {
++            m.insert("position".into(), Value::from(p));
++        }
++        Some(Value::Object(m))
++    }
+ }
+ 
+ impl SessionRare {
+     pub const fn is_empty(&self) -> bool {
+-        self.revert.is_none() && self.custom_outcome.is_none() && self.fork_source.is_none() && self.workspace_id.is_none()
++        self.revert.is_none() && self.custom_outcome.is_none() && self.fork_source.is_none() && self.workspace_id.is_none() && self.tornos.is_none()
+     }
+ 
+     pub fn pack(revert: Option<Box<str>>, custom_outcome: Option<Box<str>>, fork_source: OptParentId) -> Option<Box<Self>> {
+         if revert.is_none() && custom_outcome.is_none() && fork_source.is_none() {
+             None
+         } else {
+-            Some(Box::new(Self { revert, custom_outcome, fork_source, workspace_id: None }))
++            Some(Box::new(Self { revert, custom_outcome, fork_source, workspace_id: None, tornos: None }))
+         }
+     }
+ }
+@@ -154,14 +205,14 @@ impl Clone for SessionInfo {
+ // (+8 B per forked session via interned `OptParentId`; 0 B on ordinary and archived sessions).
+ #[cfg(target_pointer_width = "64")]
+ const _: () = {
+-    assert!(size_of::<SessionRare>() == 56);
++    assert!(size_of::<SessionRare>() == 64);
+     assert!(size_of::<SessionCold>() == 16);
+     assert!(size_of::<SessionInfo>() == 144);
+ };
+ 
+ #[cfg(target_pointer_width = "32")]
+ const _: () = {
+-    assert!(size_of::<SessionRare>() == 28);
++    assert!(size_of::<SessionRare>() == 32);
+     assert!(size_of::<SessionCold>() == 12);
+     assert!(size_of::<SessionInfo>() <= 112);
+ };
+@@ -205,12 +256,39 @@ impl SessionInfo {
+         self.project.starts_with("scratch-") || (self.project.is_empty() && crate::path::is_scratch(&self.directory))
+     }
+ 
+-    /// When it was last active: `time.updated`, else `time.created` (`updated ?? created`).
++    /// When it was last active. Fork (Tornos): the latest of its last run's start and end
++    /// (`time.busy`, `time.idle`) and its creation, not `time.updated`, which also moves when only
++    /// its title or `metadata` (its Tornos section) changes and would lift it to the top.
+     pub fn active_ms(&self) -> i64 {
+-        if self.updated > 0 {
+-            self.updated
+-        } else {
++        let ran = self.busy.unwrap_or(0).max(self.idle.unwrap_or(0));
++        if ran > 0 {
++            ran.max(self.created)
++        } else if self.created > 0 {
+             self.created
++        } else {
++            self.updated
++        }
++    }
++
++    /// Fork (Tornos): its section and manual position (`metadata.tornos`).
++    pub fn tornos(&self) -> Option<&TornosTag> {
++        self.cold.as_deref().and_then(|c| c.rare.as_deref()).and_then(|r| r.tornos.as_deref())
++    }
++
++    pub fn set_tornos(&mut self, tag: Option<Box<TornosTag>>) {
++        if let Some(v) = tag {
++            let cold = self.cold.get_or_insert_with(Default::default);
++            cold.rare.get_or_insert_with(Default::default).tornos = Some(v);
++        } else if let Some(cold) = self.cold.as_deref_mut() {
++            if let Some(rare) = cold.rare.as_deref_mut() {
++                rare.tornos = None;
++                if rare.is_empty() {
++                    cold.rare = None;
++                }
++            }
++            if cold.is_empty() {
++                self.cold = None;
++            }
+         }
+     }
+ 

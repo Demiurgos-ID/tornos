@@ -2,3 +2,4 @@
 __pycache__/
 /upstream/
 /stage/
+tools/.private-markers

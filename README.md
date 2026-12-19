@@ -26,58 +26,81 @@ do with Tornos SA, the Swiss machine-tool maker.
 
 ## What it adds
 
-Tornos is a small patch queue on top of an official OpenCode desktop release (currently `v2.6.4`).
-Everything else is the upstream app.
+Tornos is a small patch queue on top of an official OpenCode desktop release (currently `v2.6.4`):
+six patches in `patches/`, in order. Everything else is the upstream app. Current version:
+`2.6.4-fork.39`.
 
-**Organising the sidebar**
+**0001, Identity: runs beside the official app**
 
-- **Group by Project, Date or Server** in List options, next to None and Status (0001).
+- Its own name, icon, taskbar button and URL scheme (`tornos://`), and its own data folder
+  (`rune-opencode.tornos`), so Tornos and the official app run side by side without touching each
+  other's settings.
+- Upstream auto-update is off, because an official update would replace Tornos with the official
+  app. Update by downloading a new Tornos release.
+
+**0002, Look and feel**
+
+- The Tornos theme is the default.
+- The send / stop button is the Demiurgos compass, which opens and closes.
+
+**0003, Sidebar: areas, grouping, small comforts**
+
+- **Group by Project, Server or Date** in List options, next to None and Status; Sort > Manual
+  keeps the List options button at the top.
 - **Areas:** projects named `Area › Project` (or `Area / Project`) nest under a foldable area
-  header (0003). An area is only a name prefix, so it works with any OpenCode server.
+  header. An area is only a name prefix, so it works with any OpenCode server.
 - **Move to area:** right-click a project to put it in an area. This renames the project; its
-  folder and chats stay where they are (0004).
+  folder and chats stay where they are.
 - **New project in an area:** right-click an area to create `<Area>/<Name>` on the server, with a
-  first chat (0008).
-- **Sections nest under their project**, above its other chats, and with two or more servers the
-  list reads Server › Area › Project › Section (0011, 0013, 0018). Right-click a section to move
-  it or to start a new chat in it (0012, 0017); drag its header onto a sibling section to reorder
-  them (0018).
-- **Move chats** to another project, on the same or another server: right-click a chat >
-  Move to project (0014), or **drag** it onto a project (0016); a drag asks before it moves
-  anything (0019). Drag chats into and out of sections too (0017).
+  first chat.
+- **Fold all / Unfold all** in the sliders menu of the sidebar.
+- A Settings button under Home.
+- The built-in side browser: `*.localhost` names open on `127.0.0.1` (for example local editors
+  reached over a tunnel), and its connection pool no longer reuses a socket the server is about to
+  close (it honours `Keep-Alive: timeout`); only idempotent requests are resent when a reused
+  connection turns out to be dead.
+
+**0004, Message times**
+
+- Each reply shows when it finished, in a time zone you choose: System, UTC, or Indonesia's
+  WIB / WITA / WIT.
+
+**0005, Sections, manual order and moving chats**
+
+- **Sections nest under their project**, above its other chats; with two or more servers the list
+  reads Server › Area › Project › Section. Right-click a section to move it or to start a new chat
+  in it; drag its header onto a sibling section to reorder.
 - **Your own order:** drag a chat onto another chat of the same project or section and it takes
   that place. Placed chats come first, the rest follow newest-first; right-click > Reset position
-  puts a chat back (0018).
-- **New session** on a project's right-click menu (0014).
+  puts a chat back.
+- **Move chats** to another project, on the same or another server: right-click a chat >
+  Move to project, or drag it onto a project or section; a drag asks before it moves anything.
+- **New session** on a project's right-click menu.
 
-**Small comforts**
+**0006, Sections and order kept on the server**
 
-- A Settings button under Home (0007).
-- Each reply shows when it finished (0009), in a time zone you choose: System, UTC, or Indonesia's
-  WIB / WITA / WIT (0010).
-- Sort > Manual keeps the List options button at the top (0015).
+- Sections and manual order are stored in each chat's `metadata.tornos` on its OpenCode server, so
+  every device on that server (and any agent) sees the same ones.
+- **Needs you:** the chats the taskbar badge counts (waiting on you, failed, finished and
+  unopened).
+- Move to is a list you can type in, grouped by server; moves are safer (confirm, then delete).
+- Folded headers are remembered.
 
-**Living beside the official app**
-
-- Its own data folder, taskbar button and URL scheme (`tornos://`), so Tornos and the official app
-  run side by side without touching each other's settings (0005, 0006).
-- Upstream auto-update is off, because an official update would replace Tornos with the official
-  app (0002). Update by downloading a new Tornos release.
+**Optional server plugin: search inside chats.** OpenCode's own search only matches chat titles.
+[`server-plugin/tornos-search/`](server-plugin/tornos-search/) is a small read-only OpenCode
+server plugin that searches the text of chats too; a client can call it as
+`POST /api/rpc/tornos-search/search`. The desktop patches above do not need it.
 
 ### Moving chats is experimental
 
-An OpenCode chat is tied to the folder it started in. To "move" one, Tornos **re-creates the chat
-in the target folder and deletes the original**: it exports the chat (and its subagent chats),
-imports it at the new place, and only then removes the old one. The moved chat gets a note saying
-where it came from, so old file paths still make sense to the model. A running chat isn't moved.
+An OpenCode chat is tied to the folder it started in. Within one server Tornos uses the server's
+own move. To move a chat to **another server**, Tornos **re-creates the chat in the target and
+deletes the original**: it exports the chat (and its subagent chats), imports it at the new place,
+asks you to confirm, and only then removes the old one. The moved chat gets a note saying where it
+came from, so old file paths still make sense to the model. A running chat isn't moved.
 
 It relies on experimental OpenCode server APIs that can change. Don't move a chat you can't afford
 to lose without a backup, and try it on an unimportant chat first.
-
-### Sections live on your device
-
-Areas, projects and chats live on the OpenCode server. Sections and the order you drag chats into
-are kept by the Tornos app on each device, so other devices don't see them.
 
 ## Install (Windows)
 
@@ -132,14 +155,13 @@ Use upstream's own packaging script on the patched source (it needs Rust and the
 
 ## Changing the patches
 
-Each patch from 0003 on has a generator, `tools/apply-00NN-*.py`, which edits the upstream source
-at exact anchors and stops if an anchor doesn't match exactly once. That makes moving to a new
-upstream release a matter of fixing the anchors that moved:
+The patches are `git format-patch` files: a short series of feature commits on an upstream tag.
+To move to a new upstream release, apply them to a checkout of it with `git am --3way`, resolve
+what moved, and export again.
 
-```sh
-tools/regen-patches.sh <clean upstream checkout>   # rewrites patches/*.patch
-```
-
+`tools/import-series.sh <series-dir> [<upstream-checkout> [<base-ref>]]` refreshes `patches/` from
+an exported series (it skips private commits, normalises headers, checks for private markers, and
+with a checkout proves the result applies with both `git am` and `git apply`).
 `tools/make-branding.py` builds the icon set from a one-colour SVG mark.
 
 ## Licence
@@ -147,3 +169,6 @@ tools/regen-patches.sh <clean upstream checkout>   # rewrites patches/*.patch
 MIT, the same as OpenCode: see [LICENSE](LICENSE). The upstream source is
 Copyright (c) 2026 Anomaly; a built Tornos also ships upstream's `LICENSE` and
 `THIRD_PARTY_NOTICES.md`. The compass icon belongs to Demiurgos.
+
+<!-- TODO(maintainer): licence holder names are undecided. LICENSE currently reads "Anomaly" (upstream)
+     and "Demiurgos" (the Tornos patches and scripts); confirm or change before publishing. -->
