@@ -18,11 +18,14 @@ do with Tornos SA, the Swiss machine-tool maker.
 
 ## Screenshots
 
-<!-- Screenshots to be added: see docs/screenshots/README.md -->
+*Mockups with demo data (drawn from `docs/screenshots/src/mock.html` in the Tornos theme), not captures of the running app.*
 
 | | |
 |---|---|
-| ![Sidebar with areas, projects and sections](docs/screenshots/sidebar-areas.png) | ![Moving a chat to another project](docs/screenshots/move-chat.png) |
+| ![Group by Server: server, area, project, section, chat](docs/screenshots/sidebar-areas.png) | ![Move to project: a list you can type in, grouped by server](docs/screenshots/move-chat.png) |
+| **Nested sidebar:** Server › Area › Project › Section › chat | **Move to project…** on a chat's right-click menu |
+| ![Dragging a chat into a section](docs/screenshots/drag-chat.png) | ![List options: group by, sort, fold all](docs/screenshots/list-options.png) |
+| **Drag** a chat into a section, project or another server | **List options:** Group by Project/Server/Date, manual order, Fold all |
 
 ## What it adds
 
@@ -170,5 +173,3 @@ MIT, the same as OpenCode: see [LICENSE](LICENSE). The upstream source is
 Copyright (c) 2026 Anomaly; a built Tornos also ships upstream's `LICENSE` and
 `THIRD_PARTY_NOTICES.md`. The compass icon belongs to Demiurgos.
 
-<!-- TODO(maintainer): licence holder names are undecided. LICENSE currently reads "Anomaly" (upstream)
-     and "Demiurgos" (the Tornos patches and scripts); confirm or change before publishing. -->
