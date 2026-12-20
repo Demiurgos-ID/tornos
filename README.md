@@ -18,7 +18,7 @@ do with Tornos SA, the Swiss machine-tool maker.
 
 ## Screenshots
 
-*Captured from a test build of Tornos 2.6.4-fork.1 against two demo servers filled with made-up
+*Captured from a test build of Tornos 1.0 against two demo servers filled with made-up
 chats.*
 
 ![Tornos: the Open block above a Server › Area › Project › Section tree, and a chat](docs/screenshots/main-window.png)
@@ -35,9 +35,10 @@ chats.*
 ## What it adds
 
 Tornos is a small patch queue on top of an official OpenCode desktop release (currently `v2.6.4`):
-seven patches in `patches/`, in order. Everything else is the upstream app. Current version:
-`2.6.4-fork.1`, the first public release. Before it, Tornos was a private fork for a while, which is why
-some notes mention earlier internal builds.
+seven patches in `patches/`, in order. Everything else is the upstream app. Current release:
+**Tornos 1.0**, the first public one (the app reports itself as `2.6.4-fork.1`: OpenCode 2.6.4, Tornos
+patch set 1). Before it, Tornos was a private fork for a while, which is why some notes mention
+earlier internal builds.
 
 **0001, Identity: runs beside the official app**
 
