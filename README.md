@@ -35,8 +35,8 @@ chats.*
 
 Tornos is a small patch queue on top of an official OpenCode desktop release (currently `v2.6.4`):
 seven patches in `patches/`, in order. Everything else is the upstream app. Current release:
-**Tornos 1.0**, the first public one (the app reports itself as `2.6.4-fork.1`: OpenCode 2.6.4, Tornos
-patch set 1).
+**Tornos 1.0.1** (the app reports itself as `2.6.4-fork.2`: OpenCode 2.6.4, Tornos patch set 2):
+fixes from a code review on top of Tornos 1.0 (`2.6.4-fork.1`), the first public release.
 
 **0001, Identity: runs beside the official app**
 
@@ -121,8 +121,6 @@ restart the server.
 
 ### Known issues
 
-- **Remove section** can come back by itself on a server where sections are kept: the next sync
-  brings the section back. Undo after Remove leaves the section in place.
 - Patches are tested on Windows only; the screenshots come from a Linux test build.
 
 ### Moving chats is experimental

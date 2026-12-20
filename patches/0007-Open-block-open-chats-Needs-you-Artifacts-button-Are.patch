@@ -6,8 +6,8 @@ Subject: [PATCH 7/7] Open block (open chats + Needs you), Artifacts button,
  into every chat in it
 
 ---
- .../src/shell/navigation/area_context/mod.rs  | 278 ++++++++++++++
- .../src/shell/navigation/area_context/scan.rs | 213 +++++++++++
+ .../src/shell/navigation/area_context/mod.rs  | 286 ++++++++++++++
+ .../src/shell/navigation/area_context/scan.rs | 215 +++++++++++
  .../src/shell/navigation/area_context/view.rs | 124 ++++++
  .../desktop/src/shell/navigation/artifacts.rs |  25 ++
  .../src/shell/navigation/fold_memory.rs       |   1 +
@@ -18,7 +18,7 @@ Subject: [PATCH 7/7] Open block (open chats + Needs you), Artifacts button,
  .../apps/desktop/src/shell/navigation/row.rs  |   9 +
  .../desktop/src/shell/navigation/row/items.rs |  17 +-
  .../apps/desktop/src/shell/view/sidebar.rs    |   5 +-
- 12 files changed, 1057 insertions(+), 9 deletions(-)
+ 12 files changed, 1067 insertions(+), 9 deletions(-)
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/area_context/view.rs
@@ -27,10 +27,10 @@ Subject: [PATCH 7/7] Open block (open chats + Needs you), Artifacts button,
 
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs
 new file mode 100644
-index 0000000000..f06a1ed81a
+index 0000000000..c57ec7f015
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs
-@@ -0,0 +1,278 @@
+@@ -0,0 +1,286 @@
 +//! Fork (Tornos): Area context, phase 1: instructions and facts shared by every chat in an area.
 +//!
 +//! An area is the part of a project's name before `›` (`model::split_area`). Its notes live on
@@ -153,7 +153,7 @@ index 0000000000..f06a1ed81a
 +            let copy = call(&srv, &dir, "get", json!({ "area": name })).await;
 +            copies.push(((key, dir), copy));
 +        }
-+        Box::new(move |s: &mut App, tx: &mut Tx| loaded(s, copies, tx)) as crate::jobs::Apply
++        Box::new(move |s: &mut App, tx: &mut Tx| loaded(s, &name, copies, tx)) as crate::jobs::Apply
 +    });
 +    tx.instant();
 +}
@@ -204,9 +204,11 @@ index 0000000000..f06a1ed81a
 +}
 +
 +/// Shows the newest copy; a differing older one is noted quietly.
-+fn loaded(s: &mut App, read: Vec<((ServerKey, String), Result<Value, String>)>, tx: &mut Tx) {
++fn loaded(s: &mut App, area: &str, read: Vec<((ServerKey, String), Result<Value, String>)>, tx: &mut Tx) {
 +    let st = state_mut(s);
-+    if st.area.is_none() {
++    // Fork (Tornos, fork.46): only for the area still open. Closed and another opened before this
++    // read came back, its notes would have filled the other area's page, and Save written them there.
++    if st.area.as_deref() != Some(area) {
 +        return;
 +    }
 +    // Fork (Tornos): Save only goes to servers whose copy was read; a server that couldn't be read
@@ -297,12 +299,18 @@ index 0000000000..f06a1ed81a
 +            }
 +        }
 +        Box::new(move |s: &mut App, tx: &mut Tx| {
++            // Fork (Tornos, fork.46): the page may show another area by now; then only the toast.
++            let here = state(s).area.as_deref() == Some(area.as_str()) && matches!(state(s).phase, Phase::Saving);
 +            if failed.is_empty() && total > 0 {
-+                close(s, tx);
++                if here {
++                    close(s, tx);
++                }
 +                let note = if skipped > 0 { format!("Not saved on {skipped} server(s) whose copy couldn't be read first") } else { String::new() };
 +                crate::status_toast::succeed(s, format!("Saved the context of {area}"), note);
 +            } else {
-+                state_mut(s).phase = Phase::Ready;
++                if here {
++                    state_mut(s).phase = Phase::Ready;
++                }
 +                let why = failed.first().cloned().unwrap_or_else(|| "no server is connected".to_owned());
 +                crate::status_toast::fail(s, "Couldn't save to every server", format!("{why}. This server needs the Tornos plugin (tornos-areas) for area context"));
 +            }
@@ -311,10 +319,10 @@ index 0000000000..f06a1ed81a
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs b/packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs
 new file mode 100644
-index 0000000000..e4dd63db48
+index 0000000000..10bed8a30c
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs
-@@ -0,0 +1,213 @@
+@@ -0,0 +1,215 @@
 +//! Fork (Tornos): what looks sensitive in an area's notes, which load into every chat in the
 +//! area: long digit runs (card, account, NIK numbers), an email beside a password, well-known key
 +//! prefixes (`sk-`, `ghp_`, `AKIA`), private key blocks, and password/token/secret words with a
@@ -472,7 +480,9 @@ index 0000000000..e4dd63db48
 +            };
 +            let value = text[value_from..].split(char::is_whitespace).next().unwrap_or("");
 +            let value = value.trim_matches(['"', '\'', '`', ',', ';']);
-+            if value.chars().count() >= 3 {
++            // Fork (Tornos, fork.46): what Remove and edit left (`password: [removed]`) isn't a value;
++            // flagged again, saving asked the same question forever.
++            if value.chars().count() >= 3 && !value.eq_ignore_ascii_case("[removed]") {
 +                let begin = value_from + text[value_from..].find(value).unwrap_or(0);
 +                out.push(Finding { what: "a password, token or secret with its value", range: begin..begin + value.len() });
 +            }

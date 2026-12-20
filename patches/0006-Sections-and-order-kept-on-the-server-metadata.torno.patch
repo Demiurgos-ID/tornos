@@ -8,14 +8,14 @@ Subject: [PATCH 6/7] Sections and order kept on the server (metadata.tornos),
  .../apps/desktop/src/session/events/mod.rs    |   9 +
  .../src/shell/navigation/chat_order.rs        |   5 +
  .../desktop/src/shell/navigation/customize.rs |   3 +-
- .../src/shell/navigation/fold_memory.rs       |  75 +++
+ .../src/shell/navigation/fold_memory.rs       |  75 ++
  .../apps/desktop/src/shell/navigation/list.rs |   8 +
  .../apps/desktop/src/shell/navigation/mod.rs  |   6 +
  .../desktop/src/shell/navigation/model.rs     |   8 +-
- .../desktop/src/shell/navigation/move_chat.rs | 273 +++++---
+ .../desktop/src/shell/navigation/move_chat.rs | 311 +++++---
  .../desktop/src/shell/navigation/needs_you.rs |  68 ++
  .../src/shell/navigation/row_actions.rs       |  17 +-
- .../src/shell/navigation/section_sync.rs      | 635 ++++++++++++++++++
+ .../src/shell/navigation/section_sync.rs      | 701 ++++++++++++++++++
  .../desktop/src/shell/navigation/source.rs    |   4 +
  .../src/shell/navigation/view_model.rs        |  92 +--
  .../apps/desktop/src/shell/tabs/actions.rs    |   4 +
@@ -29,7 +29,7 @@ Subject: [PATCH 6/7] Sections and order kept on the server (metadata.tornos),
  .../opencode-kit/src/model/parse/mod.rs       |   1 +
  .../src/model/parse/session_wire.rs           |   7 +-
  .../crates/opencode-kit/src/model/session.rs  |  94 ++-
- 24 files changed, 1249 insertions(+), 215 deletions(-)
+ 24 files changed, 1348 insertions(+), 220 deletions(-)
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
@@ -286,7 +286,7 @@ index 2ffb0dd815..2eca3b00c9 100644
                  || self.sessions.iter().zip(other.sessions.iter()).all(|(a, b)| Rc::ptr_eq(a, b)))
      }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
-index 0beb306275..7e14ca4cf1 100644
+index 0beb306275..1d8a0ef9cf 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
 @@ -11,17 +11,25 @@ use crate::popup::{Item, Menu};
@@ -496,13 +496,17 @@ index 0beb306275..7e14ca4cf1 100644
          }) as crate::jobs::Apply
      });
  }
-@@ -131,19 +239,27 @@ fn remap(v: &mut Value, ids: &mut std::collections::HashMap<String, String>) {
+@@ -130,20 +238,30 @@ fn remap(v: &mut Value, ids: &mut std::collections::HashMap<String, String>) {
+     }
  }
  
- /// Imports `copies` (parents first) on `dst`.
+-/// Imports `copies` (parents first) on `dst`.
 -async fn import_all(dst: &opencode_kit::client::Server, copies: &[Value]) -> Result<(), String> {
 -    for copy in copies {
 -        dst.write_long("POST", "/api/experimental/session/import", Some(copy.clone()), 180).await.map_err(|e| e.to_string())?;
++/// The most chats one move takes: the chat and its subagent chats.
++const MAX_CHATS: usize = 500;
++
 +/// Imports `copies` in order (parents first). If one fails, the ones this call imported are removed
 +/// again (children first), so no half copy stays behind. The error says whether a chat's id was
 +/// already taken there (409: it lived there before), the one case a retry with new ids is for.
@@ -533,7 +537,48 @@ index 0beb306275..7e14ca4cf1 100644
  async fn run(
      src: &opencode_kit::client::Server,
      dst: &opencode_kit::client::Server,
-@@ -228,51 +344,28 @@ async fn run(
+@@ -184,25 +302,33 @@ async fn run(
+         return Ok((id.to_owned(), None));
+     }
+     // The chat, then its subagent chats, parents before children (import needs parents first).
++    // Fork (Tornos, fork.46): every one of them, or no move. The walk used to stop at 200 and go on,
++    // and deleting the original then took the subagent chats it hadn't copied with it.
+     let mut order = vec![id.to_owned()];
+     let mut i = 0;
+-    while i < order.len() && order.len() < 200 {
++    while i < order.len() {
+         let kids = src.children(&order[i]).await.map_err(|e| format!("listing its subagent chats: {e}"))?;
+         order.extend(kids.into_iter().map(|k| k.id.as_str().to_owned()));
++        if order.len() > MAX_CHATS {
++            return Err(format!("it has more than {} subagent chats, too many to move safely", MAX_CHATS - 1));
++        }
+         i += 1;
+     }
+     let mut old_folder = String::new();
++    let mut updated: Option<i64> = None;
+     let mut originals = Vec::with_capacity(order.len());
+     for (n, sid) in order.iter().enumerate() {
+         let mut v = unwrap(src.get(&format!("/api/experimental/session/{sid}/export")).await.map_err(|e| format!("exporting it: {e}"))?);
+         let Some(Value::Object(mut info)) = v.get_mut("info").map(Value::take) else { return Err("the export had no chat in it".into()) };
++        // Fork (Tornos, fork.46): a running subagent chat counts too.
++        let t = info.get("time");
++        let busy = t.and_then(|t| t.get("busy")).and_then(Value::as_i64).unwrap_or(0);
++        let idle = t.and_then(|t| t.get("idle")).and_then(Value::as_i64).unwrap_or(0);
++        if busy > idle {
++            return Err(if n == 0 { "it's still running; move it when it's done".into() } else { "one of its subagent chats is still running; move it when it's done".into() });
++        }
+         if n == 0 {
+-            let t = info.get("time");
+-            let busy = t.and_then(|t| t.get("busy")).and_then(Value::as_i64).unwrap_or(0);
+-            let idle = t.and_then(|t| t.get("idle")).and_then(Value::as_i64).unwrap_or(0);
+-            if busy > idle {
+-                return Err("it's still running; move it when it's done".into());
+-            }
++            updated = t.and_then(|t| t.get("updated")).and_then(Value::as_i64);
+             // A subagent chat moved on its own leaves its parent behind.
+             info.remove("parentID");
+             old_folder = info.get("location").and_then(|l| l.get("directory")).and_then(Value::as_str).unwrap_or_default().to_owned();
+@@ -228,51 +354,46 @@ async fn run(
              })
              .collect()
      };
@@ -546,8 +591,28 @@ index 0beb306275..7e14ca4cf1 100644
 -                import_all(dst, &renewed(&mut ids)).await.map_err(|e| format!("importing it: {e}"))?;
 -                (ids.get(id).cloned().ok_or("the copy got no id")?, Some("Its id was taken on that server, so it got a new one.".to_owned()))
 -            }
--        }
--    } else {
++    // Fork (Tornos, fork.26): as it is; new ids only when one is taken there (it was moved back).
++    let (final_id, warning, imported) = match import_all(dst, &originals).await {
++        Ok(()) => (id.to_owned(), None, originals.clone()),
++        Err((true, _)) => {
++            let mut ids = std::collections::HashMap::new();
++            let copies = renewed(&mut ids);
++            import_all(dst, &copies).await.map_err(|(_, e)| format!("importing it: {e}"))?;
++            (ids.get(id).cloned().ok_or("the copy got no id")?, Some("Its id was taken on that server, so it got a new one.".to_owned()), copies)
+         }
++        Err((false, e)) => return Err(format!("importing it: {e}")),
++    };
++    // The original goes only once the copy is confirmed there.
++    dst.get(&format!("/api/session/{final_id}"))
++        .await
++        .map_err(|e| format!("the copy on {} couldn't be confirmed, so the original stays: {e}", names.1))?;
++    // Fork (Tornos, fork.46): and only if no message came in meanwhile (from the phone, an automation):
++    // else the copy is taken back and the original stays as it is. `updated` also moves on a metadata
++    // write (a section change), so only then are the messages compared.
++    let now = src.get(&format!("/api/session/{id}")).await.map(unwrap).map_err(|e| format!("checking the original again: {e}"))?;
++    let changed = if now.get("time").and_then(|t| t.get("updated")).and_then(Value::as_i64) == updated {
++        false
+     } else {
 -        let mut ids = std::collections::HashMap::new();
 -        let temp = renewed(&mut ids);
 -        let temp_id = ids.get(id).cloned().ok_or("the copy got no id")?;
@@ -559,28 +624,23 @@ index 0beb306275..7e14ca4cf1 100644
 -                // Best effort: the temporary copy (and its subagent chats) goes.
 -                let _ = dst.delete_session(&temp_id).await;
 -                (id.to_owned(), None)
--            }
++        let again = unwrap(src.get(&format!("/api/experimental/session/{id}/export")).await.map_err(|e| format!("checking the original again: {e}"))?);
++        again.get("messages") != originals.first().and_then(|c| c.get("messages"))
++    };
++    if changed {
++        for c in imported.iter().rev() {
++            if let Some(sid) = c.get("info").and_then(|i| i.get("id")).and_then(Value::as_str) {
++                let _ = dst.delete_session(sid).await;
+             }
 -            Err(e) => (temp_id, Some(format!("It's moved, but with a new id (links to the old one won't find it): {e}"))),
-+    // Fork (Tornos, fork.26): as it is; new ids only when one is taken there (it was moved back).
-+    let (final_id, warning) = match import_all(dst, &originals).await {
-+        Ok(()) => (id.to_owned(), None),
-+        Err((true, _)) => {
-+            let mut ids = std::collections::HashMap::new();
-+            let copies = renewed(&mut ids);
-+            import_all(dst, &copies).await.map_err(|(_, e)| format!("importing it: {e}"))?;
-+            (ids.get(id).cloned().ok_or("the copy got no id")?, Some("Its id was taken on that server, so it got a new one.".to_owned()))
          }
-+        Err((false, e)) => return Err(format!("importing it: {e}")),
-     };
+-    };
 -    if same {
 -        // The original is gone already.
 -    } else {
 -        src.delete_session(id).await.map_err(|e| format!("it's in place on {}, but removing the original failed: {e}", names.1))?;
--    }
-+    // The original goes only once the copy is confirmed there.
-+    dst.get(&format!("/api/session/{final_id}"))
-+        .await
-+        .map_err(|e| format!("the copy on {} couldn't be confirmed, so the original stays: {e}", names.1))?;
++        return Err("it changed while it was being moved, so the original stays; try again".into());
+     }
 +    src.delete_session(id).await.map_err(|e| format!("it's in place on {}, but removing the original failed: {e}", names.1))?;
      // A standing note, so the AI knows where the paths in its history point.
 -    let note = if same {
@@ -604,7 +664,7 @@ index 0beb306275..7e14ca4cf1 100644
      let _ = dst
          .write("PUT", &format!("/api/experimental/session/{final_id}/instructions/entries/tornos-moved"), Some(json!({ "value": note })))
          .await;
-@@ -306,12 +399,30 @@ pub fn chat_project(s: &App, uid: &str) -> Option<(ServerKey, String)> {
+@@ -306,12 +427,30 @@ pub fn chat_project(s: &App, uid: &str) -> Option<(ServerKey, String)> {
  
  /// A new chat in project `project`'s folder on `server` (switching the window to that server).
  pub fn new_session(s: &mut App, server: &ServerKey, project: &str, tx: &mut Tx) {
@@ -760,10 +820,10 @@ index 843ccb98d6..a59f589795 100644
              other => crate::session_menu::run(s, &target, other, tx),
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs b/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
 new file mode 100644
-index 0000000000..d1b7e25c79
+index 0000000000..5f711e570c
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
-@@ -0,0 +1,635 @@
+@@ -0,0 +1,701 @@
 +//! Fork (Tornos): sections and manual chat order kept on each chat's server, in the chat's own
 +//! `metadata.tornos` (`{ "section": "Deploys", "sectionOrder": 0, "position": 2 }`), so every
 +//! device on that server shows the same sections and agents can set them (`oc-section`).
@@ -871,7 +931,24 @@ index 0000000000..d1b7e25c79
 +    /// The sections slot's version and the fingerprint taken at it: hashed again only when the
 +    /// slot was touched (fork.27), not on every tick.
 +    print: Option<(u64, u64)>,
++    /// Fork (Tornos, fork.46): chats of a section removed here that weren't in the list then (older,
++    /// archived, on a server that was away), with their server and id: written like listed ones, so
++    /// their tag goes too (left on the server, it brought the section back once they showed up) and
++    /// Undo puts it back. Dropped once they're in the list; not kept past this run.
++    offlist: HashMap<String, (ServerKey, String)>,
++    /// Fork (Tornos, fork.46): what each write here left on the server lately (`now`, seconds). A
++    /// list still showing one of them, not what the server holds now, is a late echo, not a change
++    /// from elsewhere (Remove, then Undo, then the Remove's echo took the section away again).
++    recent: HashMap<String, Vec<(Option<TornosTag>, f64)>>,
++    /// Fork (Tornos, fork.46): when a server's first minute is up (`now`, seconds) and a pass is due
++    /// to mark its first upload done. Without it nothing looked until the next change here, so a
++    /// first change that was a removal went out as an upload (only where none) and was refused,
++    /// and the section came back.
++    settle_at: Option<f64>,
 +}
++
++/// How long a write's echo counts as one (`SyncState::recent`).
++const ECHO: f64 = 120.0;
 +
 +pub static SYNC: Slot<SyncState> = Slot::new_untracked_mut();
 +
@@ -887,6 +964,22 @@ index 0000000000..d1b7e25c79
 +
 +pub(crate) fn removing(s: &mut App, id: &str) {
 +    st(s).removing = Some(id.to_owned());
++    // Fork (Tornos, fork.46): all its chats, with their server (from the list, else the one their uid
++    // names); the pass writes the listed ones as before and these others (`SyncState::offlist`).
++    let Some(section) = sec::state(s).doc.get(id).cloned() else { return };
++    let (input, _) = super::cached_view(s);
++    let servers: Vec<ServerKey> = input.sessions.iter().map(|n| n.server.clone()).collect::<HashSet<_>>().into_iter().collect();
++    let tag = TornosTag { section: Some(Box::from(normalize_section(&section.name))), section_order: None, position: None };
++    for uid in &section.members {
++        let listed = input.sessions.iter().find(|n| *n.uid == **uid).map(|n| (n.server.clone(), n.id.as_str().to_owned()));
++        let sid = uid.split('~').next().unwrap_or(uid);
++        let named = || servers.iter().find(|k| crate::tabs::session_uid_eq(k, sid, uid)).map(|k| (k.clone(), sid.to_owned()));
++        if let Some((key, sid)) = listed.or_else(named) {
++            let sync = st(s);
++            sync.offlist.insert(uid.clone(), (key, sid));
++            sync.known.entry(uid.clone()).or_insert_with(|| Some(tag.clone()));
++        }
++    }
 +}
 +
 +fn same_name(a: &str, b: &str) -> bool {
@@ -970,7 +1063,8 @@ index 0000000000..d1b7e25c79
 +        }
 +    };
 +    let stamp = (Rc::as_ptr(&input) as *const () as usize, Rc::as_ptr(&sec::state(s).chat_order) as *const () as usize, print, st(s).generation);
-+    let due = st(s).queue.iter().any(|w| matches!(w.state, WriteState::Queued { not_before } if not_before > 0.0 && not_before <= now));
++    let due = st(s).queue.iter().any(|w| matches!(w.state, WriteState::Queued { not_before } if not_before > 0.0 && not_before <= now))
++        || st(s).settle_at.is_some_and(|t| t <= now);
 +    if st(s).stamp == Some(stamp) && !due {
 +        return false;
 +    }
@@ -990,6 +1084,10 @@ index 0000000000..d1b7e25c79
 +        .collect();
 +    let place: HashMap<&str, Place> = roots.iter().map(|n| (&*n.uid, (n.server.clone(), n.project_id.clone().unwrap_or_else(|| Rc::from(""))))).collect();
 +    let queued: HashSet<String> = sync.queue.iter().map(|w| w.uid.clone()).collect();
++    sync.recent.retain(|_, r| {
++        r.retain(|(_, at)| now - *at < ECHO);
++        !r.is_empty()
++    });
 +    let migrated = |sync: &SyncState, srv: &ServerKey| sync.migrated.iter().any(|m| m == srv.as_str());
 +
 +    let mut doc = sec::state(s).doc.clone();
@@ -1056,6 +1154,8 @@ index 0000000000..d1b7e25c79
 +            // here since: removing a section then pressing Undo left its chats sectionless. `seen` is
 +            // left as it was, so a list that still shows the old tag doesn't bring it back either.
 +            Some(_) if sync.known.get(uid) == Some(&t) => continue,
++            // Fork (Tornos, fork.46): a late echo of an earlier write here (see `SyncState::recent`).
++            Some(_) if sync.recent.get(uid).is_some_and(|r| r.iter().any(|(w, _)| *w == t)) => continue,
 +            Some(prev) => {
 +                moved_order |= prev.as_ref().and_then(|p| p.section_order) != t.as_ref().and_then(|x| x.section_order);
 +                moved_pos |= prev.as_ref().and_then(|p| p.position) != t.as_ref().and_then(|x| x.position);
@@ -1171,8 +1271,14 @@ index 0000000000..d1b7e25c79
 +        }
 +    }
 +    let mut writes: Vec<Write> = Vec::new();
-+    for n in &roots {
-+        let uid = &*n.uid;
++    let extra: Vec<(String, ServerKey, String)> = sync
++        .offlist
++        .iter()
++        .filter(|(u, (k, _))| !place.contains_key(u.as_str()) && !sync.refused.contains(k.as_str()))
++        .map(|(u, (k, i))| (u.clone(), k.clone(), i.clone()))
++        .collect();
++    let targets = roots.iter().map(|n| (&*n.uid, &n.server, n.id.as_str())).chain(extra.iter().map(|(u, k, i)| (u.as_str(), k, i.as_str())));
++    for (uid, server, id) in targets {
 +        if queued.contains(uid) {
 +            continue;
 +        }
@@ -1187,11 +1293,11 @@ index 0000000000..d1b7e25c79
 +        let have = sync.known.get(uid).cloned().flatten();
 +        if want != have {
 +            writes.push(Write {
-+                server: n.server.clone(),
-+                id: n.id.as_str().to_owned(),
++                server: server.clone(),
++                id: id.to_owned(),
 +                uid: uid.to_owned(),
 +                tag: want,
-+                only_if_empty: !migrated(&sync, &n.server),
++                only_if_empty: !migrated(&sync, server),
 +                state: WriteState::Queued { not_before: 0.0 },
 +            });
 +        }
@@ -1237,8 +1343,10 @@ index 0000000000..d1b7e25c79
 +    // Chats no longer in a loaded server's list (deleted, archived away) are forgotten (fork.27):
 +    // the maps don't grow for the app's life. One coming back is new again, and its server's word holds.
 +    let tails: Vec<String> = roots.iter().map(|n| crate::tabs::session_uid(&n.server, "")).collect::<HashSet<_>>().into_iter().collect();
++    sync.offlist.retain(|u, _| !present.contains(u.as_str()));
++    let offlist = &sync.offlist;
 +    let forgotten = |uid: &str| {
-+        !present.contains(uid) && !queued.contains(uid) && tails.iter().any(|t| if t.is_empty() { !uid.contains('~') } else { uid.ends_with(t.as_str()) })
++        !present.contains(uid) && !queued.contains(uid) && !offlist.contains_key(uid) && tails.iter().any(|t| if t.is_empty() { !uid.contains('~') } else { uid.ends_with(t.as_str()) })
 +    };
 +    sync.seen.retain(|uid, _| !forgotten(uid));
 +    sync.known.retain(|uid, _| !forgotten(uid));
@@ -1246,6 +1354,18 @@ index 0000000000..d1b7e25c79
 +    if !newly.is_empty() {
 +        sync.migrated.extend(newly);
 +        crate::storage::set_json(GLOBAL, MIGRATED, &json!({ "v": 1, "servers": sync.migrated }));
++    }
++    // The next server whose first minute is still to come (one waiting on its writes gets its pass
++    // when they finish).
++    sync.settle_at = sync
++        .first_seen
++        .iter()
++        .filter(|(k, _)| !sync.migrated.iter().any(|m| m == *k))
++        .map(|(_, t)| *t + 60.5)
++        .filter(|t| *t > now)
++        .min_by(f64::total_cmp);
++    if let Some(t) = sync.settle_at {
++        tx.wake_after(Duration::from_secs_f64(t - now));
 +    }
 +
 +    *st(s) = sync;
@@ -1335,7 +1455,12 @@ index 0000000000..d1b7e25c79
 +    };
 +    let mut meta = cur.get("metadata").filter(|m| m.is_object()).cloned().unwrap_or_else(|| json!({}));
 +    let have = TornosTag::parse(&meta).map(|b| *b);
-+    if only_if_empty && have.as_ref().is_some_and(|h| h.section.is_some()) && have.as_ref() != tag {
++    // Fork (Tornos, fork.46): kept only when the server has the chat in another section. The same
++    // section in another place among its project's sections was "kept" too, and the next pass wrote
++    // it again: the server's first upload never finished, every write stayed upload-only, and a
++    // removed section came back.
++    let other = |h: &TornosTag| h.section.as_deref().is_some_and(|x| !tag.and_then(|t| t.section.as_deref()).is_some_and(|y| same_name(x, y)));
++    if only_if_empty && have.as_ref().is_some_and(other) {
 +        return Outcome::Kept;
 +    }
 +    if have.as_ref() == tag {
@@ -1372,6 +1497,7 @@ index 0000000000..d1b7e25c79
 +        match r {
 +            Outcome::Done(tag) => {
 +                sync.queue.remove(i);
++                sync.recent.entry(uid.clone()).or_default().push((tag.clone(), now));
 +                sync.known.insert(uid, tag);
 +            }
 +            Outcome::Kept => {

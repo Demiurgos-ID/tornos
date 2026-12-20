@@ -11,12 +11,17 @@ export function areaSlug(name) {
   return slug || "area"
 }
 
-// The area of a project name: what comes before the first `›` ("Month-end › December close" is
-// "Month-end"), or undefined when the name has no area.
+// The area of a project name, by the desktop's rule (`model::split_area`): what comes before the
+// first " › " or, failing that, " / " (spaces around it), when both sides have text
+// ("Month-end › December close" and "Month-end / December close" are "Month-end"); else undefined.
 export function areaOf(projectName) {
   const name = String(projectName ?? "")
-  const at = name.indexOf("\u203a")
-  if (at < 0) return undefined
-  const area = name.slice(0, at).trim()
-  return area || undefined
+  for (const sep of [" \u203a ", " / "]) {
+    const at = name.indexOf(sep)
+    if (at < 0) continue
+    const area = name.slice(0, at).trim()
+    const project = name.slice(at + sep.length).trim()
+    if (area && project) return area
+  }
+  return undefined
 }
