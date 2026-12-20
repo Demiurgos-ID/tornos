@@ -141,7 +141,9 @@ to lose without a backup, and try it on an unimportant chat first.
 1. Download `tornos-<version>-windows-x64.zip` from
    [Releases](../../releases).
 2. Unzip it into a folder of its own, e.g. `C:\Apps\Tornos\`, and run `Tornos.exe`.
-3. The build is **unsigned**, so Windows SmartScreen warns the first time: More info > Run anyway.
+3. The build is **unsigned** for now, so Windows SmartScreen warns the first time: More info > Run
+   anyway. To check that the zip is the one published here, compare its SHA-256 with the one in the
+   release notes: in PowerShell, `Get-FileHash .\tornos-<version>-windows-x64.zip`.
 4. Add your OpenCode servers in Settings. Tornos starts with fresh settings; your chats live on
    the servers, so nothing is lost, and the official app keeps working as before.
 
