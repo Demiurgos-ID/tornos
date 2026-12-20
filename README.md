@@ -73,8 +73,8 @@ earlier internal builds.
 
 **0004, Message times**
 
-- Each reply shows when it finished, in a time zone you choose: System, UTC, or Indonesia's
-  WIB / WITA / WIT.
+- Each reply shows when it finished, in your computer's time zone. Settings › General › Message
+  times can pin it to a fixed zone instead (for now UTC, UTC+7, UTC+8 and UTC+9).
 
 **0005, Sections, manual order and moving chats**
 
