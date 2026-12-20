@@ -207,6 +207,8 @@ mainly want to run several coding agents side by side, look at
 [T3 Code](https://github.com/pingdotgg/t3code). For OpenCode on your phone, see
 [WhisperCode](https://github.com/DNGriffin/whispercode).
 
+There is also an experimental Android build (sideload `.apk`, not on Google Play yet), kept out of this repo for now while it's still rough.
+
 ## Licence
 
 MIT, the same as OpenCode: see [LICENSE](LICENSE). The upstream source is
