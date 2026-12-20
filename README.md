@@ -74,7 +74,8 @@ earlier internal builds.
 **0004, Message times**
 
 - Each reply shows when it finished, in your computer's time zone. Settings › General › Message
-  times can pin it to a fixed zone instead (for now UTC, UTC+7, UTC+8 and UTC+9).
+  times can pin it to any offset from UTC instead, UTC−12 to UTC+14 (including the :30 and :45
+  ones), for example to read times in a server's zone.
 
 **0005, Sections, manual order and moving chats**
 

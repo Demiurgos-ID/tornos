@@ -4,19 +4,19 @@ Date: Sat, 19 Dec 2026 05:54:15 +0000
 Subject: [PATCH 4/7] Message finish times and their time zone
 
 ---
- .../crates/opencode-i18n/locales/rune/en.json |  9 ++++-
- .../desktop/crates/opencode-i18n/src/date.rs  | 39 +++++++++++++++++++
- .../session-view/src/timeline/parts_ui.rs     | 20 ++++++++++
- packages/desktop/features/settings/src/lib.rs |  9 +++++
- .../features/settings/src/pages/general.rs    |  6 +++
- .../desktop/features/settings/src/prefs.rs    | 23 +++++++++++
- 6 files changed, 105 insertions(+), 1 deletion(-)
+ .../crates/opencode-i18n/locales/rune/en.json |  5 +-
+ .../desktop/crates/opencode-i18n/src/date.rs  | 38 ++++++++
+ .../session-view/src/timeline/parts_ui.rs     | 20 +++++
+ packages/desktop/features/settings/src/lib.rs |  9 ++
+ .../features/settings/src/pages/general.rs    | 14 +++
+ .../desktop/features/settings/src/prefs.rs    | 86 +++++++++++++++++++
+ 6 files changed, 171 insertions(+), 1 deletion(-)
 
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/en.json b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
-index 67ab612f68..c9ce479105 100644
+index 67ab612f68..4a1ad1cf99 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/en.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
-@@ -855,5 +855,12 @@
+@@ -855,5 +855,8 @@
    "rune.settings.server.starting.description": "{{server}} is starting. Its settings will appear here once it is ready.",
    "rune.sidebar.unsentDraft": "Unsent draft",
    "rune.settings.shortcuts.recordKeys": "Record keys",
@@ -24,17 +24,13 @@ index 67ab612f68..c9ce479105 100644
 +  "rune.settings.shortcuts.stopRecording": "Stop recording",
 +  "rune.tornos.messageZone.title": "Message times",
 +  "rune.tornos.messageZone.description": "The time zone of the time shown under each reply",
-+  "rune.tornos.messageZone.system": "System",
-+  "rune.tornos.messageZone.wib": "WIB (UTC+7)",
-+  "rune.tornos.messageZone.wita": "WITA (UTC+8)",
-+  "rune.tornos.messageZone.wit": "WIT (UTC+9)",
-+  "rune.tornos.messageZone.utc": "UTC"
++  "rune.tornos.messageZone.system": "System"
  }
 diff --git a/packages/desktop/crates/opencode-i18n/src/date.rs b/packages/desktop/crates/opencode-i18n/src/date.rs
-index 3e79d76d1c..6316c4e21c 100644
+index 3e79d76d1c..da316188a8 100644
 --- a/packages/desktop/crates/opencode-i18n/src/date.rs
 +++ b/packages/desktop/crates/opencode-i18n/src/date.rs
-@@ -340,3 +340,42 @@ fn first_day(region: &str) -> u32 {
+@@ -340,3 +340,41 @@ fn first_day(region: &str) -> u32 {
          1
      }
  }
@@ -49,15 +45,14 @@ index 3e79d76d1c..6316c4e21c 100644
 +    (v != i32::MIN).then_some(v)
 +}
 +
-+/// Fork (Tornos): the short name shown next to a time in `offset`'s zone.
++/// Fork (Tornos): the short name shown next to a time in `offset`'s zone: `UTC`, `UTC+7`, `UTC+5:30`.
 +pub fn tornos_zone_label(offset: i32) -> String {
-+    match offset {
-+        25_200 => "WIB".into(),
-+        28_800 => "WITA".into(),
-+        32_400 => "WIT".into(),
-+        0 => "UTC".into(),
-+        o => format!("UTC{}{}", if o < 0 { '-' } else { '+' }, o.abs() / 3600),
++    if offset == 0 {
++        return "UTC".into();
 +    }
++    let (h, m) = (offset.abs() / 3600, offset.abs() % 3600 / 60);
++    let sign = if offset < 0 { '-' } else { '+' };
++    if m == 0 { format!("UTC{sign}{h}") } else { format!("UTC{sign}{h}:{m:02}") }
 +}
 +
 +/// Fork (Tornos): the civil date and time at `ms` (Unix milliseconds) in a fixed `offset` zone.
@@ -157,45 +152,116 @@ index c4f21d3edc..37398a3ac8 100644
              spellcheck: v["spellcheck"].as_bool().unwrap_or(d.spellcheck),
              close_to_tray: v["closeToTray"].as_bool().unwrap_or(d.close_to_tray),
 diff --git a/packages/desktop/features/settings/src/pages/general.rs b/packages/desktop/features/settings/src/pages/general.rs
-index fb5f37a9c2..65f71043ac 100644
+index fb5f37a9c2..f50a58636a 100644
 --- a/packages/desktop/features/settings/src/pages/general.rs
 +++ b/packages/desktop/features/settings/src/pages/general.rs
-@@ -130,6 +130,12 @@ pub(crate) const MAIN_PREFERENCES: &[PreferenceRow] = &[
+@@ -130,6 +130,20 @@ pub(crate) const MAIN_PREFERENCES: &[PreferenceRow] = &[
      gen_choice::<FollowUp>("settings-follow-up-behavior", "settings-follow-up-behavior-select", key!("settings.general.row.followUpBehavior.title"), RowDescription::Dynamic(follow_up_description), |s| s.follow_up.name(), |x, id| x.follow_up = FollowUp::parse(Some(id)))
          .keywords("queue steer follow up")
          .omit_search_description(),
 +    // Fork (Tornos): the zone of reply times.
-+    gen_choice::<crate::prefs::MessageZone>("settings-message-zone", "settings-message-zone-select", key!("rune.tornos.messageZone.title"), RowDescription::Static(key!("rune.tornos.messageZone.description")), |s| s.message_zone.name(), |x, id| {
-+        x.message_zone = crate::prefs::MessageZone::parse(Some(id));
-+        x.message_zone.apply();
-+    })
-+    .keywords("time zone timezone wib wita wit utc message reply time clock"),
++    gen_select(
++        "settings-message-zone",
++        "settings-message-zone-select",
++        key!("rune.tornos.messageZone.title"),
++        RowDescription::Static(key!("rune.tornos.messageZone.description")),
++        |_| crate::prefs::MessageZone::options(),
++        ChoiceCurrent::Static(|s| s.message_zone.name()),
++        ChoiceWrite::Setting(|x, id| {
++            x.message_zone = crate::prefs::MessageZone::parse(Some(id));
++            x.message_zone.apply();
++        }),
++    )
++    .keywords("time zone timezone utc gmt offset message reply time clock"),
      // Moved below Follow-up behavior (`packages/app/src/settings/general/general.tsx:327-337`, `opencode#67951`).
      gen_switch("settings-shared-side-panel", "shared-side-panel-switch", key!("settings.general.row.sharedSidePanel.title"), key!("settings.general.row.sharedSidePanel.description"), |s| s.shared_side_panel, |x, on| x.shared_side_panel = on)
          .keywords("right side panel review sidebar persist keep open sessions switch"),
 diff --git a/packages/desktop/features/settings/src/prefs.rs b/packages/desktop/features/settings/src/prefs.rs
-index be30054cac..ae301ff079 100644
+index be30054cac..748e12a6f6 100644
 --- a/packages/desktop/features/settings/src/prefs.rs
 +++ b/packages/desktop/features/settings/src/prefs.rs
-@@ -118,6 +118,29 @@ choice! {
+@@ -118,6 +118,92 @@ choice! {
      FollowUp { Queue => "queue", "settings.general.row.followUpBehavior.queue", Steer => "steer", "settings.general.row.followUpBehavior.steer" } default Steer
  }
  
-+choice! {
-+    /// Fork (Tornos): the zone of reply times.
-+    MessageZone { System => "system", "rune.tornos.messageZone.system", Wib => "wib", "rune.tornos.messageZone.wib", Wita => "wita", "rune.tornos.messageZone.wita", Wit => "wit", "rune.tornos.messageZone.wit", Utc => "utc", "rune.tornos.messageZone.utc" } default System
-+}
++/// Fork (Tornos): the zone of reply times: the computer's (`None`), or a fixed offset from UTC in
++/// seconds (Settings -> General -> Message times).
++#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
++pub struct MessageZone(Option<i32>);
 +
 +impl MessageZone {
++    /// The fixed zones offered, by id: every offset in use somewhere, UTC-12 to UTC+14.
++    const FIXED: &'static [(&'static str, i32)] = &[
++        ("utc-12", -43200),
++        ("utc-11", -39600),
++        ("utc-10", -36000),
++        ("utc-9:30", -34200),
++        ("utc-9", -32400),
++        ("utc-8", -28800),
++        ("utc-7", -25200),
++        ("utc-6", -21600),
++        ("utc-5", -18000),
++        ("utc-4", -14400),
++        ("utc-3:30", -12600),
++        ("utc-3", -10800),
++        ("utc-2", -7200),
++        ("utc-1", -3600),
++        ("utc", 0),
++        ("utc+1", 3600),
++        ("utc+2", 7200),
++        ("utc+3", 10800),
++        ("utc+3:30", 12600),
++        ("utc+4", 14400),
++        ("utc+4:30", 16200),
++        ("utc+5", 18000),
++        ("utc+5:30", 19800),
++        ("utc+5:45", 20700),
++        ("utc+6", 21600),
++        ("utc+6:30", 23400),
++        ("utc+7", 25200),
++        ("utc+8", 28800),
++        ("utc+8:45", 31500),
++        ("utc+9", 32400),
++        ("utc+9:30", 34200),
++        ("utc+10", 36000),
++        ("utc+10:30", 37800),
++        ("utc+11", 39600),
++        ("utc+12", 43200),
++        ("utc+12:45", 45900),
++        ("utc+13", 46800),
++        ("utc+14", 50400),
++    ];
++
 +    /// Seconds east of UTC, or `None` for the system's zone.
 +    pub fn offset(self) -> Option<i32> {
-+        match self {
-+            Self::System => None,
-+            Self::Wib => Some(25_200),
-+            Self::Wita => Some(28_800),
-+            Self::Wit => Some(32_400),
-+            Self::Utc => Some(0),
++        self.0
++    }
++
++    /// The saved id: `system`, `utc`, `utc+7`, `utc+5:30`, `utc-3:30`…
++    pub fn name(self) -> &'static str {
++        match self.0 {
++            None => "system",
++            Some(o) => Self::FIXED.iter().find(|(_, x)| *x == o).map_or("system", |(id, _)| id),
 +        }
++    }
++
++    /// Reads a saved id. The first Tornos builds saved Indonesia's zones by name; they map to their
++    /// offsets. Anything unknown is the system's zone.
++    pub fn parse(id: Option<&str>) -> Self {
++        let offset = match id.unwrap_or("system") {
++            "wib" => Some(25_200),
++            "wita" => Some(28_800),
++            "wit" => Some(32_400),
++            id => Self::FIXED.iter().find(|(x, _)| *x == id).map(|(_, o)| *o),
++        };
++        Self(offset)
++    }
++
++    /// The choices for the Settings row: the system's zone, then every fixed offset.
++    pub fn options() -> Vec<(String, String)> {
++        let mut v = vec![("system".to_owned(), opencode_i18n::t!("rune.tornos.messageZone.system").to_owned())];
++        v.extend(Self::FIXED.iter().map(|(id, o)| ((*id).to_owned(), opencode_i18n::date::tornos_zone_label(*o))));
++        v
 +    }
 +
 +    /// Makes reply times use this zone.
