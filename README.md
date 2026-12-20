@@ -5,8 +5,10 @@
 needs most: a sidebar you can organise. Group chats by project, nest projects in areas, keep
 sections inside projects, and move or drag chats between projects and servers.
 
-OpenCode's Claude agent runs Claude Code underneath, so Tornos is also a tidy place for your Claude
-Code chats.
+It works with whatever your OpenCode server runs: Claude (including OpenCode's Claude Agent, which runs
+Claude Code underneath), OpenAI models with an API key or your ChatGPT plan (the one Codex uses),
+Gemini, local models and the many other providers OpenCode supports. Tornos doesn't care which model
+answers; it organises the chats.
 
 > Tornos is an independent project. It is **not affiliated with, endorsed by or supported by
 > OpenCode or Anomaly**. "OpenCode" is their name; Tornos only builds on their MIT-licensed source.
