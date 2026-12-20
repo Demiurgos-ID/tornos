@@ -15,8 +15,7 @@ answers; it organises the chats.
 > Please report Tornos problems here, not to the OpenCode team.
 
 *Tornos* (τόρνος) is the craftsman's turning tool: in Plato's *Timaeus* (33b) the Demiurge "turned
-it round" when shaping the world. The icon is the Demiurgos compass. This project has nothing to
-do with Tornos SA, the Swiss machine-tool maker.
+it round" when shaping the world. The icon is the Demiurgos compass.
 
 ## Screenshots
 
