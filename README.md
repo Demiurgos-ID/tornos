@@ -1,14 +1,12 @@
 # Tornos
 
-**A better home for your coding-agent chats.** Tornos is a fork of the
-[OpenCode](https://github.com/anomalyco/opencode) desktop app that adds what long-running agent work
-needs most: a sidebar you can organise. Group chats by project, nest projects in areas, keep
-sections inside projects, and move or drag chats between projects and servers.
+Tornos is a personal fork of the [OpenCode](https://github.com/anomalyco/opencode) desktop app
+with an organised sidebar: Server › Area › Project › Section, drag-and-drop between projects and
+servers, and per-area context.
 
-It works with whatever your OpenCode server runs: Claude (including OpenCode's Claude Agent, which runs
-Claude Code underneath), OpenAI models with an API key or your ChatGPT plan (the one Codex uses),
-Gemini, local models and the many other providers OpenCode supports. Tornos doesn't care which model
-answers; it organises the chats.
+It started as a private test for my own multi-machine setup, so it's opinionated and probably
+won't fit every workflow. It works with whatever your OpenCode server runs (Claude, OpenAI,
+Gemini, local models, etc.).
 
 > Tornos is an independent project. It is **not affiliated with, endorsed by or supported by
 > OpenCode or Anomaly**. "OpenCode" is their name; Tornos only builds on their MIT-licensed source.
@@ -38,8 +36,7 @@ chats.*
 Tornos is a small patch queue on top of an official OpenCode desktop release (currently `v2.6.4`):
 seven patches in `patches/`, in order. Everything else is the upstream app. Current release:
 **Tornos 1.0**, the first public one (the app reports itself as `2.6.4-fork.1`: OpenCode 2.6.4, Tornos
-patch set 1). Before it, Tornos was a private fork for a while, which is why some notes mention
-earlier internal builds.
+patch set 1).
 
 **0001, Identity: runs beside the official app**
 
