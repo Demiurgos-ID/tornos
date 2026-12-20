@@ -4,7 +4,7 @@ Status: Accepted (2026-12-19)
 
 ## Context
 
-Tornos changes the OpenCode desktop app in many places. It started as numbered patches with a generator script each; by fork.26 there were 35 of them, and rebasing onto a new upstream release meant re-running and fixing every generator.
+Tornos changes the OpenCode desktop app in many places. It started as numbered patches with a generator script each; by its 26th private build there were 35 of them, and rebasing onto a new upstream release meant re-running and fixing every generator.
 
 ## Decision
 

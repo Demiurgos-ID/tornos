@@ -18,7 +18,7 @@ do with Tornos SA, the Swiss machine-tool maker.
 
 ## Screenshots
 
-*Captured from a test build of Tornos 2.6.4-fork.44 against two demo servers filled with made-up
+*Captured from a test build of Tornos 2.6.4-fork.1 against two demo servers filled with made-up
 chats.*
 
 ![Tornos: the Open block above a Server › Area › Project › Section tree, and a chat](docs/screenshots/main-window.png)
@@ -36,7 +36,8 @@ chats.*
 
 Tornos is a small patch queue on top of an official OpenCode desktop release (currently `v2.6.4`):
 seven patches in `patches/`, in order. Everything else is the upstream app. Current version:
-`2.6.4-fork.44`.
+`2.6.4-fork.1`, the first public release. Before it, Tornos was a private fork for a while, which is why
+some notes mention earlier internal builds.
 
 **0001, Identity: runs beside the official app**
 
@@ -118,7 +119,7 @@ restart the server.
 ### Known issues
 
 - **Remove section** can come back by itself on a server where sections are kept: the next sync
-  brings the section back. Undo after Remove no longer clears it (fixed in fork.44).
+  brings the section back. Undo after Remove leaves the section in place.
 - Patches are tested on Windows only; the screenshots come from a Linux test build.
 
 ### Moving chats is experimental
