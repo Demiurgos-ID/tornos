@@ -102,8 +102,11 @@ earlier internal builds.
 
 - **Open** at the top of the list: the chats you have open on every server, those that need you
   first. Its header folds; right-click it to show 3, 5, 8, 10 or 15 chats, or all.
-- An **Artifacts** button that opens the server's Open Artifacts library in the side browser (it
-  needs the Open Artifacts plugin on that server).
+- An **Artifacts** button that opens the library of [Open Artifacts](https://github.com/openartifactsai/open-artifacts)
+  (the slides, docs and dashboards your agents make) in the side browser, from the box of the
+  selected chat's server. It needs Open Artifacts on that box (for OpenCode 2:
+  `opencode plugin add opencode-open-artifacts@<version>`, see their docs) running on its default
+  port, 4800; without it the button shows the browser's "can't connect" page.
 - **Area context:** right-click an area for instructions and facts that every chat in that area
   receives. They are kept on each server by the `tornos-areas` plugin (below); the app only edits
   them, and saves only to the servers it read them from.
