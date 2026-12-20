@@ -1,0 +1,1246 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Tornos <tornos@users.noreply.github.com>
+Date: Sun, 20 Dec 2026 02:31:10 +0000
+Subject: [PATCH 7/7] Open block (open chats + Needs you), Artifacts button,
+ Area context (tornos-areas plugin): instructions and facts per area, loaded
+ into every chat in it
+
+---
+ .../src/shell/navigation/area_context/mod.rs  | 278 ++++++++++++++
+ .../src/shell/navigation/area_context/scan.rs | 213 +++++++++++
+ .../src/shell/navigation/area_context/view.rs | 124 ++++++
+ .../desktop/src/shell/navigation/artifacts.rs |  25 ++
+ .../src/shell/navigation/fold_memory.rs       |   1 +
+ .../apps/desktop/src/shell/navigation/list.rs |   8 +-
+ .../src/shell/navigation/list/section.rs      |   8 +-
+ .../apps/desktop/src/shell/navigation/mod.rs  |  17 +
+ .../src/shell/navigation/open_block.rs        | 361 ++++++++++++++++++
+ .../apps/desktop/src/shell/navigation/row.rs  |   9 +
+ .../desktop/src/shell/navigation/row/items.rs |  17 +-
+ .../apps/desktop/src/shell/view/sidebar.rs    |   5 +-
+ 12 files changed, 1057 insertions(+), 9 deletions(-)
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/area_context/view.rs
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/artifacts.rs
+ create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/open_block.rs
+
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs
+new file mode 100644
+index 0000000000..f06a1ed81a
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/area_context/mod.rs
+@@ -0,0 +1,278 @@
++//! Fork (Tornos): Area context, phase 1: instructions and facts shared by every chat in an area.
++//!
++//! An area is the part of a project's name before `›` (`model::split_area`). Its notes live on
++//! each server, outside every repo, in `<data>/opencode/tornos/areas/<slug>/` (`instructions.md`,
++//! `facts.md`, `settings.json`, `history/`), and the server loads them into each chat of the area:
++//! the `tornos-areas` server plugin (`server-plugin/tornos-areas`) appends them to the chat's system
++//! prompt, so a chat from the phone or any client gets them. This page reads and writes the files
++//! through that plugin's RPCs (`POST /api/rpc/tornos-areas/{get,put}?directory=<a project folder>`).
++//!
++//! One area can span servers (projects with the same area prefix on several): Save writes to each
++//! server that has a project in it, and opening shows the newest copy by `settings.json`'s
++//! `updated`. A server without the plugin is skipped on open and reported on Save ("This server
++//! needs the Tornos plugin for area context"); there is no file-API fallback, since the phone can't
++//! write files and the plugin is what loads the notes into chats anyway.
++
++mod scan;
++mod view;
++
++use opencode_kernel::AppOverlays as _;
++use opencode_kit::client::Server;
++use opencode_kit::servers::ServerKey;
++use rune::{TextEdit, Tx};
++use serde_json::{Value, json};
++
++use crate::App;
++
++pub use view::view;
++
++pub const OVERLAY_ID: &str = "dialog.tornos_area_context";
++
++/// Who a save is from, in `settings.json`'s `updatedBy`.
++const DEVICE: &str = "desktop";
++
++/// The folder name of an area. The phone uses the same rule, so both find the same folder:
++/// lowercase; spaces and `›` become `-`; anything outside `[a-z0-9-]` goes; repeated dashes
++/// collapse; edge dashes are trimmed; empty becomes `area`. The plugin's `slug.js` (with its test)
++/// is the same rule, and decides the folder the server reads and writes.
++pub fn slug(name: &str) -> String {
++    let mut out = String::new();
++    for c in name.to_lowercase().chars() {
++        let c = if c == ' ' || c == '\u{203a}' { '-' } else { c };
++        if !(c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-') {
++            continue;
++        }
++        if c == '-' && out.ends_with('-') {
++            continue;
++        }
++        out.push(c);
++    }
++    let out = out.trim_matches('-');
++    if out.is_empty() { "area".to_owned() } else { out.to_owned() }
++}
++
++/// Where the page is. Each variant holds only what is valid in it.
++#[derive(Default)]
++pub(crate) enum Phase {
++    /// Reading the copies on each server.
++    #[default]
++    Loading,
++    /// Editing.
++    Ready,
++    /// Writing to each server.
++    Saving,
++    /// The text looks sensitive: what, until Keep or Remove.
++    Confirm(Vec<&'static str>),
++    /// No server's copy could be read: nothing to edit, and Save stays off so a blank form can't
++    /// overwrite notes it never saw.
++    Failed(String),
++}
++
++/// The page's state: closed while `area` is `None`.
++#[derive(Default)]
++pub(crate) struct State {
++    pub area: Option<String>,
++    /// A server with a project in the area, and one of that project's folders (the RPCs need a location).
++    pub targets: Vec<(ServerKey, String)>,
++    pub phase: Phase,
++    pub instructions: TextEdit,
++    pub facts: TextEdit,
++    pub load_instructions: bool,
++    pub load_facts: bool,
++    /// Copies on different servers differed when it opened.
++    pub differed: bool,
++    /// Servers left out of Save because their copy couldn't be read first.
++    pub skipped: usize,
++}
++
++fn state(s: &App) -> &State {
++    &super::state(s).area_context
++}
++
++fn state_mut(s: &mut App) -> &mut State {
++    &mut super::state_mut(s).area_context
++}
++
++/// Opens the page for `area`, reading each server's copy.
++pub fn open(s: &mut App, area: &str, tx: &mut Tx) {
++    let (input, _) = super::cached_view(s);
++    let mut targets: Vec<(ServerKey, String)> = Vec::new();
++    for x in input.sessions.iter() {
++        if super::model::split_area(&x.project_name).is_some_and(|(a, _)| a == area) && !targets.iter().any(|(k, _)| *k == x.server) {
++            targets.push((x.server.clone(), x.directory.as_str().to_owned()));
++        }
++    }
++    if targets.is_empty() {
++        crate::status_toast::fail(s, "No project in this area yet", "");
++        return;
++    }
++    let servers = live_of(s, &targets);
++    let st = state_mut(s);
++    *st = State { area: Some(area.to_owned()), targets, ..State::default() };
++    let mut edit = TextEdit::new(String::new());
++    edit.focused = true;
++    st.instructions = edit;
++    s.on_overlay_opened(OVERLAY_ID, None);
++    let name = area.to_owned();
++    s.job_async(move |_| async move {
++        let mut copies = Vec::new();
++        for (key, dir, srv) in servers {
++            let copy = call(&srv, &dir, "get", json!({ "area": name })).await;
++            copies.push(((key, dir), copy));
++        }
++        Box::new(move |s: &mut App, tx: &mut Tx| loaded(s, copies, tx)) as crate::jobs::Apply
++    });
++    tx.instant();
++}
++
++pub fn close(s: &mut App, tx: &mut Tx) {
++    *state_mut(s) = State::default();
++    s.on_overlay_closed(OVERLAY_ID);
++    tx.instant();
++}
++
++/// The live servers behind `targets` (a target whose server isn't connected is left out).
++fn servers_of(s: &App, targets: &[(ServerKey, String)]) -> Vec<(String, Server)> {
++    targets
++        .iter()
++        .filter_map(|(key, dir)| crate::servers::runtime::live_server_for_key(s, key).map(|srv| (dir.clone(), srv)))
++        .collect()
++}
++
++/// Like `servers_of`, keeping each server's key so a read can be tied back to its target.
++fn live_of(s: &App, targets: &[(ServerKey, String)]) -> Vec<(ServerKey, String, Server)> {
++    targets
++        .iter()
++        .filter_map(|(key, dir)| crate::servers::runtime::live_server_for_key(s, key).map(|srv| (key.clone(), dir.clone(), srv)))
++        .collect()
++}
++
++/// `POST /api/rpc/tornos-areas/<method>?directory=<dir>`, answering the plugin's output.
++async fn call(srv: &Server, dir: &str, method: &str, input: Value) -> Result<Value, String> {
++    let mut encoded = String::new();
++    for b in dir.bytes() {
++        if b.is_ascii_alphanumeric() || b"-_.~/".contains(&b) {
++            encoded.push(char::from(b));
++        } else {
++            encoded.push_str(&format!("%{b:02X}"));
++        }
++    }
++    let path = format!("/api/rpc/tornos-areas/{method}?directory={encoded}");
++    let answer = srv.write("POST", &path, Some(json!({ "input": input }))).await.map_err(|e| e.to_string())?;
++    answer.get("output").cloned().ok_or_else(|| "no answer from the plugin".to_owned())
++}
++
++fn text_of(copy: &Value, key: &str) -> String {
++    copy.get(key).and_then(Value::as_str).unwrap_or("").to_owned()
++}
++
++fn updated_of(copy: &Value) -> i64 {
++    copy.pointer("/settings/updated").and_then(Value::as_i64).unwrap_or(0)
++}
++
++/// Shows the newest copy; a differing older one is noted quietly.
++fn loaded(s: &mut App, read: Vec<((ServerKey, String), Result<Value, String>)>, tx: &mut Tx) {
++    let st = state_mut(s);
++    if st.area.is_none() {
++        return;
++    }
++    // Fork (Tornos): Save only goes to servers whose copy was read; a server that couldn't be read
++    // may hold newer notes, and writing to it would overwrite them unseen.
++    let before = st.targets.len();
++    st.targets = read.iter().filter(|(_, c)| c.is_ok()).map(|(t, _)| t.clone()).collect();
++    st.skipped = before - st.targets.len();
++    if st.targets.is_empty() {
++        let why = read.iter().find_map(|(_, c)| c.as_ref().err()).cloned().unwrap_or_else(|| "no server is connected".to_owned());
++        st.phase = Phase::Failed(format!("Couldn't read the area's notes: {why}. This server needs the Tornos plugin (tornos-areas) for area context."));
++        tx.instant();
++        return;
++    }
++    let copies: Vec<Result<Value, String>> = read.into_iter().map(|(_, c)| c).collect();
++    let found: Vec<&Value> = copies.iter().filter_map(|c| c.as_ref().ok()).filter(|c| c.get("found").and_then(Value::as_bool) == Some(true)).collect();
++    let newest = found.iter().copied().max_by_key(|c| updated_of(c));
++    st.differed = newest.is_some_and(|n| found.iter().any(|c| text_of(c, "instructions") != text_of(n, "instructions") || text_of(c, "facts") != text_of(n, "facts")));
++    let on = |key: &str| newest.and_then(|c| c.pointer(&format!("/settings/{key}"))).and_then(Value::as_bool).unwrap_or(true);
++    st.load_instructions = on("loadInstructions");
++    st.load_facts = on("loadFacts");
++    st.instructions = TextEdit::new(newest.map_or_else(String::new, |c| text_of(c, "instructions")));
++    st.facts = TextEdit::new(newest.map_or_else(String::new, |c| text_of(c, "facts")));
++    st.phase = Phase::Ready;
++    tx.instant();
++}
++
++/// Save: asks first when the text looks sensitive.
++fn save(s: &mut App, tx: &mut Tx) {
++    let st = state_mut(s);
++    if !matches!(st.phase, Phase::Ready) {
++        return;
++    }
++    let found: Vec<scan::Finding> = scan::scan(&st.instructions.text).into_iter().chain(scan::scan(&st.facts.text)).collect();
++    if found.is_empty() {
++        write(s, tx);
++    } else {
++        st.phase = Phase::Confirm(scan::summary(&found));
++        tx.instant();
++    }
++}
++
++/// Keep: writes what is there.
++fn keep(s: &mut App, tx: &mut Tx) {
++    if matches!(state(s).phase, Phase::Confirm(_)) {
++        write(s, tx);
++    }
++}
++
++/// Remove and edit: what looks sensitive becomes `[removed]`, and the page is open for editing again.
++fn remove(s: &mut App, tx: &mut Tx) {
++    let st = state_mut(s);
++    for edit in [&mut st.instructions, &mut st.facts] {
++        let cleaned = scan::redact(&edit.text, &scan::scan(&edit.text));
++        *edit = TextEdit::new(cleaned);
++    }
++    st.phase = Phase::Ready;
++    tx.instant();
++}
++
++/// Back from the confirm, with the text as it was.
++fn back(s: &mut App, tx: &mut Tx) {
++    state_mut(s).phase = Phase::Ready;
++    tx.instant();
++}
++
++fn write(s: &mut App, tx: &mut Tx) {
++    let st = state_mut(s);
++    let Some(area) = st.area.clone() else { return };
++    let body = json!({
++        "area": area,
++        "instructions": st.instructions.text,
++        "facts": st.facts.text,
++        "loadInstructions": st.load_instructions,
++        "loadFacts": st.load_facts,
++        "updatedBy": DEVICE,
++    });
++    st.phase = Phase::Saving;
++    let skipped = st.skipped;
++    let targets = st.targets.clone();
++    let servers = servers_of(s, &targets);
++    tx.instant();
++    s.job_async(move |_| async move {
++        let mut failed: Vec<String> = Vec::new();
++        let total = servers.len();
++        for (dir, srv) in servers {
++            if let Err(why) = call(&srv, &dir, "put", body.clone()).await {
++                failed.push(why);
++            }
++        }
++        Box::new(move |s: &mut App, tx: &mut Tx| {
++            if failed.is_empty() && total > 0 {
++                close(s, tx);
++                let note = if skipped > 0 { format!("Not saved on {skipped} server(s) whose copy couldn't be read first") } else { String::new() };
++                crate::status_toast::succeed(s, format!("Saved the context of {area}"), note);
++            } else {
++                state_mut(s).phase = Phase::Ready;
++                let why = failed.first().cloned().unwrap_or_else(|| "no server is connected".to_owned());
++                crate::status_toast::fail(s, "Couldn't save to every server", format!("{why}. This server needs the Tornos plugin (tornos-areas) for area context"));
++            }
++        }) as crate::jobs::Apply
++    });
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs b/packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs
+new file mode 100644
+index 0000000000..e4dd63db48
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/area_context/scan.rs
+@@ -0,0 +1,213 @@
++//! Fork (Tornos): what looks sensitive in an area's notes, which load into every chat in the
++//! area: long digit runs (card, account, NIK numbers), an email beside a password, well-known key
++//! prefixes (`sk-`, `ghp_`, `AKIA`), private key blocks, and password/token/secret words with a
++//! value. It only warns (the dialog asks Keep or Remove); it never blocks.
++
++use std::ops::Range;
++
++/// One thing that looks sensitive: what it is, and where.
++pub struct Finding {
++    pub what: &'static str,
++    pub range: Range<usize>,
++}
++
++const SECRET_WORDS: [&str; 5] = ["password", "passwd", "pwd", "token", "secret"];
++
++fn token_len(b: &[u8], from: usize, ok: impl Fn(u8) -> bool) -> usize {
++    b[from..].iter().take_while(|&&c| ok(c)).count()
++}
++
++fn alnum(c: u8) -> bool {
++    c.is_ascii_alphanumeric()
++}
++
++fn key_char(c: u8) -> bool {
++    c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
++}
++
++/// Every finding in `text`, in order of position.
++pub fn scan(text: &str) -> Vec<Finding> {
++    let mut out = Vec::new();
++    digits(text, &mut out);
++    prefixes(text, &mut out);
++    private_keys(text, &mut out);
++    words(text, &mut out);
++    emails_with_passwords(text, &mut out);
++    out.sort_by_key(|f| f.range.start);
++    out
++}
++
++/// A run of digits, with single spaces or dashes between groups: 10 or more in a row, or 13 or
++/// more in groups of three or more.
++fn digits(text: &str, out: &mut Vec<Finding>) {
++    let b = text.as_bytes();
++    let mut i = 0;
++    while i < b.len() {
++        if !b[i].is_ascii_digit() {
++            i += 1;
++            continue;
++        }
++        let start = i;
++        let (mut j, mut end, mut total, mut group, mut longest, mut shortest) = (i, i, 0usize, 0usize, 0usize, usize::MAX);
++        let mut groups = 0;
++        loop {
++            if j < b.len() && b[j].is_ascii_digit() {
++                total += 1;
++                group += 1;
++                longest = longest.max(group);
++                end = j + 1;
++                j += 1;
++            } else if group > 0 && j + 1 < b.len() && (b[j] == b' ' || b[j] == b'-') && b[j + 1].is_ascii_digit() {
++                shortest = shortest.min(group);
++                groups += 1;
++                group = 0;
++                j += 1;
++            } else {
++                break;
++            }
++        }
++        if group > 0 {
++            shortest = shortest.min(group);
++            groups += 1;
++        }
++        let what = if groups == 1 && total == 16 {
++            Some("a 16-digit number (card or NIK)")
++        } else if groups == 1 && total >= 10 {
++            Some("a long number (card or account)")
++        } else if groups > 1 && total >= 13 && shortest >= 3 {
++            Some("a card or account number")
++        } else {
++            None
++        };
++        if let Some(what) = what {
++            out.push(Finding { what, range: start..end });
++        }
++        i = end.max(i + 1);
++    }
++}
++
++/// `sk-…`, `ghp_…` and its kin, `AKIA…`.
++fn prefixes(text: &str, out: &mut Vec<Finding>) {
++    let b = text.as_bytes();
++    let rules: [(&str, &'static str, usize, fn(u8) -> bool); 6] = [
++        ("sk-", "an API key (sk-)", 16, key_char),
++        ("ghp_", "a GitHub token", 20, alnum),
++        ("gho_", "a GitHub token", 20, alnum),
++        ("ghs_", "a GitHub token", 20, alnum),
++        ("github_pat_", "a GitHub token", 20, key_char),
++        ("AKIA", "an AWS access key", 16, |c| c.is_ascii_uppercase() || c.is_ascii_digit()),
++    ];
++    for (prefix, what, min, ok) in rules {
++        let mut from = 0;
++        while let Some(at) = text[from..].find(prefix) {
++            let start = from + at;
++            let after = start + prefix.len();
++            let len = token_len(b, after, ok);
++            // Not the tail of a longer word (`task-force-...`), which only a token's start follows.
++            let word_start = start == 0 || !alnum(b[start - 1]);
++            if word_start && len >= min {
++                out.push(Finding { what, range: start..after + len });
++            }
++            from = after.max(start + 1);
++        }
++    }
++}
++
++/// `-----BEGIN … PRIVATE KEY-----` through the matching END line (or the text's end).
++fn private_keys(text: &str, out: &mut Vec<Finding>) {
++    let mut from = 0;
++    while let Some(at) = text[from..].find("-----BEGIN ") {
++        let start = from + at;
++        let head_end = text[start..].find('\n').map_or(text.len(), |n| start + n);
++        if !text[start..head_end].contains("PRIVATE KEY") {
++            from = start + 11;
++            continue;
++        }
++        let end = text[head_end..].find("-----END ").map_or(text.len(), |n| {
++            let at = head_end + n;
++            text[at..].find('\n').map_or(text.len(), |m| at + m)
++        });
++        out.push(Finding { what: "a private key", range: start..end });
++        from = end.max(start + 1);
++    }
++}
++
++/// `password: hunter2`, `token = abc`, `secret is xyz`: the word, then a value.
++fn words(text: &str, out: &mut Vec<Finding>) {
++    let lower = text.to_ascii_lowercase();
++    for word in SECRET_WORDS {
++        let mut from = 0;
++        while let Some(at) = lower[from..].find(word) {
++            let start = from + at;
++            let after = start + word.len();
++            from = after;
++            let rest = &text[after..];
++            let rest_trim = rest.trim_start_matches([' ', '\t']);
++            let skipped = rest.len() - rest_trim.len();
++            let value_from = if let Some(v) = rest_trim.strip_prefix([':', '=']) {
++                let v_trim = v.trim_start_matches([' ', '\t']);
++                after + skipped + 1 + (v.len() - v_trim.len())
++            } else if let Some(v) = rest_trim.strip_prefix("is ") {
++                let v_trim = v.trim_start_matches([' ', '\t']);
++                after + skipped + 3 + (v.len() - v_trim.len())
++            } else {
++                continue;
++            };
++            let value = text[value_from..].split(char::is_whitespace).next().unwrap_or("");
++            let value = value.trim_matches(['"', '\'', '`', ',', ';']);
++            if value.chars().count() >= 3 {
++                let begin = value_from + text[value_from..].find(value).unwrap_or(0);
++                out.push(Finding { what: "a password, token or secret with its value", range: begin..begin + value.len() });
++            }
++        }
++    }
++}
++
++/// A line holding an email address and the word password.
++fn emails_with_passwords(text: &str, out: &mut Vec<Finding>) {
++    let mut offset = 0;
++    for line in text.split_inclusive('\n') {
++        let lower = line.to_ascii_lowercase();
++        let has_email = line
++            .split_whitespace()
++            .any(|w| w.find('@').is_some_and(|at| at > 0 && w[at + 1..].contains('.') && !w.ends_with('@')));
++        if has_email && (lower.contains("password") || lower.contains("passwd") || lower.contains("pwd")) {
++            let trimmed = line.trim_end_matches(['\n', '\r']);
++            out.push(Finding { what: "an email with a password", range: offset..offset + trimmed.len() });
++        }
++        offset += line.len();
++    }
++}
++
++/// `text` with every finding replaced by `[removed]`.
++pub fn redact(text: &str, findings: &[Finding]) -> String {
++    let mut spans: Vec<Range<usize>> = findings.iter().map(|f| f.range.clone()).collect();
++    spans.sort_by_key(|r| r.start);
++    let mut merged: Vec<Range<usize>> = Vec::new();
++    for r in spans {
++        match merged.last_mut() {
++            Some(last) if r.start <= last.end => last.end = last.end.max(r.end),
++            _ => merged.push(r),
++        }
++    }
++    let mut out = String::with_capacity(text.len());
++    let mut at = 0;
++    for r in merged {
++        out.push_str(&text[at..r.start]);
++        out.push_str("[removed]");
++        at = r.end;
++    }
++    out.push_str(&text[at..]);
++    out
++}
++
++/// The short, de-duplicated list of what was found, for the confirm.
++pub fn summary(findings: &[Finding]) -> Vec<&'static str> {
++    let mut seen: Vec<&'static str> = Vec::new();
++    for f in findings {
++        if !seen.contains(&f.what) {
++            seen.push(f.what);
++        }
++    }
++    seen
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/area_context/view.rs b/packages/desktop/apps/desktop/src/shell/navigation/area_context/view.rs
+new file mode 100644
+index 0000000000..d632cbee9a
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/area_context/view.rs
+@@ -0,0 +1,124 @@
++//! Fork (Tornos): the Area context dialog: Instructions and Facts editors, a switch for each
++//! (whether it loads into the area's chats), Save, and the confirm when the text looks sensitive.
++
++use opencode_ui::palette::{Elevate as _, Pal, kit};
++use opencode_ui::widgets::{DialogSize, Fit, button, dialog_window, sized_modal};
++use rune::{Cx, El, Tx, col, row, spacer, text};
++use rune_kit::{ButtonVariant, Switch, TextArea};
++
++use super::{Phase, State, back, close, keep, remove, save, state, state_mut};
++use crate::App;
++use crate::view::{UI_MED, UI_SMALL};
++
++const TITLE_FONT: rune::TextStyle = rune::TextStyle::new(15.0, 500.0).lh(20.0);
++
++pub fn view(s: &App, p: &Pal, cx: &Cx<App>) -> Vec<El> {
++    let st = state(s);
++    let Some(area) = st.area.as_deref() else { return vec![] };
++    let k = &kit(p);
++    let title = format!("Area context \u{b7} {area}");
++    let body = match &st.phase {
++        Phase::Loading => col().key("tornos-area-body").w_full().px(16.0).child(text("Reading the area's notes\u{2026}").font(UI_SMALL).color(p.muted)),
++        Phase::Confirm(what) => confirm(p, what),
++        Phase::Failed(why) => col().key("tornos-area-body").w_full().px(16.0).child(text(why.clone()).font(UI_SMALL).color(p.muted).wrap().w_full()),
++        Phase::Ready | Phase::Saving => editors(p, k, st, area),
++    };
++    let busy = matches!(st.phase, Phase::Saving);
++    let cancel = button(opencode_i18n::t!("common.cancel"), ButtonVariant::Ghost)
++        .on_press(|s: &mut App, tx: &mut Tx| close(s, tx))
++        .build(k)
++        .key("tornos-area-cancel");
++    let footer = row().key("tornos-area-footer").w_full().padding(16.0).gap(8.0).child(spacer());
++    let footer = match &st.phase {
++        Phase::Confirm(_) => footer
++            .child(button("Back", ButtonVariant::Ghost).on_press(|s: &mut App, tx: &mut Tx| back(s, tx)).build(k).key("tornos-area-back"))
++            .child(button("Remove and edit", ButtonVariant::Neutral).on_press(|s: &mut App, tx: &mut Tx| remove(s, tx)).build(k).key("tornos-area-remove"))
++            .child(button("Keep", ButtonVariant::Contrast).on_press(|s: &mut App, tx: &mut Tx| keep(s, tx)).build(k).key("tornos-area-keep")),
++        _ => footer.child(cancel).child(
++            button("Save", if busy { ButtonVariant::Loading } else { ButtonVariant::Contrast })
++                .disabled(busy || matches!(st.phase, Phase::Loading | Phase::Failed(_)))
++                .on_press(|s: &mut App, tx: &mut Tx| save(s, tx))
++                .build(k)
++                .key("tornos-area-save"),
++        ),
++    };
++    let card = col()
++        .key("tornos-area-context")
++        .role("dialog")
++        .label(title.clone())
++        .radius(6.0)
++        .fill(p.layer1)
++        .elevate(p.overlay)
++        .clip_soft(0.0)
++        .modal_tx(true, |s: &mut App, tx: &mut Tx| close(s, tx))
++        .child(row().key("tornos-area-header").w_full().padding(16.0).child(text(title).font(TITLE_FONT).color(p.text)))
++        .child(body)
++        .child(footer);
++    sized_modal("tornos-area-context", p, DialogSize::Large, Fit::Content, dialog_window(cx, s.effective_zoom()), card)
++}
++
++fn editors(p: &Pal, k: &rune_kit::Kit, st: &State, area: &str) -> El {
++    let busy = matches!(st.phase, Phase::Saving);
++    // A visible heading over each box (`.label` alone is only read out by screen readers).
++    let field = |label: &'static str, key: &'static str, edit: &rune::TextEdit, pick: fn(&mut App) -> &mut rune::TextEdit| {
++        let (head, hint) = label.split_once(": ").unwrap_or((label, ""));
++        let area = TextArea::new(edit)
++            .width(None)
++            .auto_grow(5, 12)
++            .return_inserts_newline(true)
++            .label(label.to_owned())
++            .disabled(busy)
++            .on_edit(pick)
++            .build(k)
++            .key(key);
++        col()
++            .key(format!("{key}-field"))
++            .w_full()
++            .gap(6.0)
++            .child(
++                row()
++                    .gap(8.0)
++                    .center_y()
++                    .child(text(head).font(UI_MED).color(p.text))
++                    .children((!hint.is_empty()).then(|| text(hint).font(UI_SMALL).color(p.faint))),
++            )
++            .child(area)
++    };
++    let instructions = field("Instructions: how to work in this area", "tornos-area-instructions", &st.instructions, |s| &mut state_mut(s).instructions);
++    let facts = field("Facts: names, conventions, corrections", "tornos-area-facts", &st.facts, |s| &mut state_mut(s).facts);
++    let switch = |key: &'static str, label: &'static str, on: bool, flip: fn(&mut App)| {
++        let sw = Switch::new(on).web().disabled(busy).build(k).key(key).padding(4.0).on_press(flip);
++        row().key(format!("{key}-row")).w_full().gap(8.0).center_y().child(sw).child(text(label).font(UI_MED).color(p.text))
++    };
++    let mut body = col()
++        .key("tornos-area-body")
++        .w_full()
++        .px(16.0)
++        .gap(12.0)
++        .child(instructions)
++        .child(facts)
++        .child(switch("tornos-area-load-instructions", "Load instructions into chats", st.load_instructions, |s| {
++            let st = state_mut(s);
++            st.load_instructions = !st.load_instructions;
++        }))
++        .child(switch("tornos-area-load-facts", "Load facts into chats", st.load_facts, |s| {
++            let st = state_mut(s);
++            st.load_facts = !st.load_facts;
++        }));
++    body = body.child(text(format!("Kept on each server in tornos/areas/{}", super::slug(area))).font(UI_SMALL).color(p.faint));
++    if st.differed {
++        body = body.child(text("Copies differed; showing the newest").font(UI_SMALL).color(p.faint));
++    }
++    body
++}
++
++fn confirm(p: &Pal, what: &[&'static str]) -> El {
++    let list = what.iter().map(|w| format!("\u{2022} {w}")).collect::<Vec<_>>().join("\n");
++    col()
++        .key("tornos-area-body")
++        .w_full()
++        .px(16.0)
++        .gap(8.0)
++        .child(text(format!("This looks sensitive:\n{list}")).font(UI_MED).color(p.text).wrap().w_full())
++        .child(text("These load into every chat in the area.").font(UI_SMALL).color(p.muted))
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/artifacts.rs b/packages/desktop/apps/desktop/src/shell/navigation/artifacts.rs
+new file mode 100644
+index 0000000000..b78a55940f
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/artifacts.rs
+@@ -0,0 +1,25 @@
++//! Fork (Tornos): the Artifacts action. It opens the Open Artifacts library, which runs on each
++//! server's own box at `127.0.0.1:4800`, in the side browser. The browser reaches that address
++//! through the tunnel of the server the page is opened for: the selected chat's, else the window's.
++
++use rune::Tx;
++
++use crate::{App, Route};
++
++/// The sidebar button's key.
++pub const KEY: &str = "nav-artifacts";
++
++/// The library's address on the server's box.
++const URL: &str = "http://127.0.0.1:4800/";
++
++/// Opens the library in the side browser, on the selected chat's server (the window's server
++/// when no chat is selected). A server without Open Artifacts shows the browser's own error page.
++pub fn open(s: &mut App, tx: &mut Tx) {
++    let sid = match &*s.route {
++        Route::Session { id, .. } => Some(id.clone()),
++        _ => None,
++    };
++    s.show_pane_tab(tx, move |s| {
++        s.open_new_browser_tab_for_session(sid.as_deref(), URL, None, true);
++    });
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs b/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
+index 9fe429429c..743533ce5f 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
+@@ -63,6 +63,7 @@ pub(crate) fn load_once(s: &mut App) {
+         return;
+     }
+     super::state_mut(s).folds_loaded = true;
++    super::open_block::load_limit(s);
+     let saved: Vec<String> = crate::storage::json(GLOBAL, KEY)
+         .and_then(|v| v.get("folded").cloned())
+         .and_then(|v| serde_json::from_value(v).ok())
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+index eb079bd5c7..e00df374bd 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
+@@ -272,6 +272,8 @@ pub fn view(s: &App, p: &Pal) -> El {
+         }
+         let search = action_btn(p, "nav-search", &ic::MAGNIFYING_GLASS, t!("command.session.search"), false);
+         let automations = action_btn(p, "nav-automations", &crate::automations::CLOCK, t!("automations.title"), auto_active);
++        // Fork (Tornos): Artifacts, the Open Artifacts library in the side browser.
++        let artifacts = action_btn(p, super::artifacts::KEY, &ic::CUBE, "Artifacts", false);
+         col()
+             .w_full()
+             .gap(3.0)
+@@ -283,6 +285,7 @@ pub fn view(s: &App, p: &Pal) -> El {
+             .child(settings_btn.on_press(|s: &mut App, tx: &mut Tx| s.toggle_settings(tx)))
+             .child(search.on_press(App::open_session_search))
+             .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
++            .child(artifacts.on_press(super::artifacts::open))
+     });
+ 
+     let shelf_idx = settings.running_tray().then_some(list_view.shelf_idx).flatten();
+@@ -404,7 +407,10 @@ pub fn view(s: &App, p: &Pal) -> El {
+         tx.live_only();
+         super::chat_drag::note_view(s, rect);
+     });
+-    let scroller = opencode_ui::scroller::scroller(SCROLL_KEY).hidden(viewport, col().key(GUTTER_KEY).w_full().pl(GUTTER).child(body));
++    // Fork (Tornos, fork.42): Open scrolls with the list. Fixed above it, an expanded Open took the
++    // sidebar's whole height and left the servers, areas and projects no room.
++    let open_block = super::open_block::view(s, p, &input);
++    let scroller = opencode_ui::scroller::scroller(SCROLL_KEY).hidden(viewport, col().key(GUTTER_KEY).w_full().pl(GUTTER).children(open_block).child(body));
+ 
+     let shelf = shelf_idx.map(|idx| {
+         let sec = &list_view.sections[idx];
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
+index 6878cff81f..2030f8438c 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
+@@ -312,8 +312,14 @@ pub(super) fn render_section_header(s: &App, p: &Pal, sec: &Section, options: bo
+             hdr = hdr.on_secondary_press(move |s: &mut App, press, tx| {
+                 let area_server = area_server.clone();
+                 let area = area.clone();
+-                let menu = Menu::new(area.to_uppercase()).item(Item::new("area:new-project", "New project\u{2026}"));
++                let menu = Menu::new(area.to_uppercase())
++                    .item(Item::new("area:new-project", "New project\u{2026}"))
++                    .item(Item::new("area:context", "Area context\u{2026}"));
+                 popup::open(s, menu, press, tx, move |s: &mut App, picked, tx| {
++                    // Fork (Tornos): the area's shared instructions and facts, on every server that has it.
++                    if picked == Some("area:context") {
++                        super::super::area_context::open(s, &area, tx);
++                    }
+                     if picked == Some("area:new-project") {
+                         if let Some(srv) = &area_server {
+                             let key = ServerKey(std::sync::Arc::from(srv.as_str()));
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+index 8dae79c7b1..02b993f4b8 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
+@@ -17,6 +17,9 @@ pub(crate) mod chat_order;
+ pub(crate) mod section_sync;
+ pub(crate) mod fold_memory;
+ pub(crate) mod needs_you;
++pub(crate) mod artifacts;
++pub(crate) mod area_context;
++pub(crate) mod open_block;
+ pub(crate) mod row;
+ pub(crate) mod row_actions;
+ pub mod source;
+@@ -160,6 +163,12 @@ pub struct NavState {
+     pub(crate) session_cache: std::cell::RefCell<source::SessionCache>,
+     pub(crate) deferred_focus: std::cell::RefCell<DeferredFocus>,
+     pub(crate) placed: Placed,
++    /// Fork (Tornos): the Open block lists every chat, not the first `open_limit` (`open_block`).
++    pub(crate) open_all: bool,
++    /// Fork (Tornos, fork.42): how many chats Open shows before "Show all" (saved; 0 = not read yet).
++    pub(crate) open_limit: usize,
++    /// Fork (Tornos): the Area context page (`area_context`).
++    pub(crate) area_context: area_context::State,
+     view_cache: std::cell::RefCell<Option<NavCached>>,
+     /// The list and route the last frame ended on (`list::settle_moves`).
+     settled: std::cell::RefCell<Option<(Rc<view_model::ListView>, crate::Route)>>,
+@@ -466,6 +475,14 @@ impl Feature<App> for NewNavigationFeature {
+                 })
+                 .with_dismiss(new_project::close),
+         );
++        builder.register_overlay(
++            OverlayRegistration::<App>::new(area_context::OVERLAY_ID)
++                .with_render(crate::overlays::layer::ACTION_DIALOG, |s, cx| {
++                    let p = &crate::palette::pal(s.dark(cx));
++                    area_context::view(s, p, cx)
++                })
++                .with_dismiss(area_context::close),
++        );
+         builder.schedule(crate::tick::stage::REACT_SHELL, "new_navigation.poll", |s, now, tx| {
+             let mut changed = false;
+             if !tx.input_waiting()
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/open_block.rs b/packages/desktop/apps/desktop/src/shell/navigation/open_block.rs
+new file mode 100644
+index 0000000000..970bffa764
+--- /dev/null
++++ b/packages/desktop/apps/desktop/src/shell/navigation/open_block.rs
+@@ -0,0 +1,361 @@
++//! Fork (Tornos): the "Open" block at the top of the Sessions sidebar, as the phone's drawer has
++//! it: the chats open as tabs on any server, and every chat that needs you (`needs_you`) even when
++//! it isn't open. Waiting on you first, then the most recent; five show, the rest behind
++//! "Show all". A row opens its chat; an open tab's row closes it from a hover ✕.
++
++use std::hash::{Hash, Hasher};
++use std::rc::Rc;
++
++use opencode_ui::palette::Pal;
++use rune::{Color, El, TextStyle, Tx, col, el, icon, row, text};
++use rune_theme_opencode::icons as ic;
++use rustc_hash::FxHashMap;
++use session_view::style::{DOT, Dot, activity_ring_sized, status_dot};
++
++use super::row::{LINE_GAP, TWO_LINE_H, open_project, open_server_name, short_age};
++use super::view_model::{NavSession, Status, ViewInput};
++use crate::view::sidebar::section_head::{self, fade};
++use crate::view::{INSTANT, UI_MED};
++use crate::windows::taskbar::NeedKind;
++use crate::App;
++
++/// How many rows show before "Show all", unless chosen (right-click the header).
++const LIMIT: usize = 5;
++/// The choices the header's menu offers.
++const LIMITS: [usize; 5] = [3, 5, 8, 10, 15];
++/// Open's fold id among the sidebar's saved folds (`fold_memory`).
++const FOLD_ID: &str = "tornos:open";
++const LIMIT_KEY: &str = "tornos.openLimit";
++
++/// Reads the chosen row count once per window (`fold_memory::load_once`).
++pub(super) fn load_limit(s: &mut App) {
++    let n = crate::storage::json("opencode.global.dat", LIMIT_KEY)
++        .and_then(|v| v.get("limit").and_then(|n| n.as_u64()))
++        .map(|n| n as usize)
++        .filter(|n| LIMITS.contains(n))
++        .unwrap_or(LIMIT);
++    super::state_mut(s).open_limit = n;
++}
++
++fn limit(s: &App) -> usize {
++    match super::state(s).open_limit {
++        0 => LIMIT,
++        n => n,
++    }
++}
++
++fn set_limit(s: &mut App, n: usize) {
++    // Choosing a count means that many: it also closes "Show all" (fork.43; before, an expanded
++    // list kept showing everything with a ✓ on the new count).
++    let st = super::state_mut(s);
++    st.open_limit = n;
++    st.open_all = false;
++    if s.persists() {
++        crate::storage::set_json("opencode.global.dat", LIMIT_KEY, &serde_json::json!({ "v": 1, "limit": n }));
++    }
++}
++
++fn folded(s: &App) -> bool {
++    super::fold_memory::is_folded(&super::state(s).collapsed, FOLD_ID)
++}
++const TOGGLE_KEY: &str = "nav-open-toggle";
++const META: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0);
++const TITLE: TextStyle = UI_MED.tracking(0.0);
++/// The status mark's slot, which the hover ✕ takes over.
++const SLOT: f32 = 20.0;
++
++#[derive(Clone, Copy, PartialEq, Eq, Hash)]
++enum Mark {
++    None,
++    Working,
++    Waiting,
++    Failed,
++    Unread,
++}
++
++struct Entry {
++    uid: String,
++    server: opencode_kit::servers::ServerKey,
++    id: String,
++    title: String,
++    project: String,
++    server_name: String,
++    age: String,
++    mark: Mark,
++    when: i64,
++    open_tab: bool,
++    selected: bool,
++    info: Option<Rc<NavSession>>,
++}
++
++/// Whether the block shows every row, not the first five (in memory only, `NavState::open_all`).
++fn expanded(s: &App) -> bool {
++    super::state(s).open_all
++}
++
++fn toggle(s: &mut App, tx: &mut Tx) {
++    tx.instant();
++    let st = super::state_mut(s);
++    st.open_all = !st.open_all;
++}
++
++/// The rows, ordered: waiting on you first, then by latest activity.
++fn entries(s: &App, input: &ViewInput) -> Vec<Entry> {
++    let needs = s.needs_you();
++    let mut by_uid: FxHashMap<String, Option<Rc<NavSession>>> = FxHashMap::default();
++    let mut order: Vec<(String, opencode_kit::servers::ServerKey, String, bool, Option<NeedKind>, String, String)> = Vec::new();
++    for t in s.tabs.iter().filter(|t| !t.is_draft()) {
++        let uid = t.uid();
++        if by_uid.insert(uid.clone(), None).is_none() {
++            order.push((uid, t.server.clone(), t.id.clone(), true, None, t.title.clone(), t.directory.clone()));
++        }
++    }
++    for n in &needs {
++        let uid = crate::tabs::session_uid(&n.server, &n.id);
++        if let Some(e) = order.iter_mut().find(|e| e.0 == uid) {
++            e.4 = Some(n.kind);
++        } else {
++            by_uid.insert(uid.clone(), None);
++            order.push((uid, n.server.clone(), n.id.clone(), false, Some(n.kind), String::new(), String::new()));
++        }
++    }
++    for x in input.sessions.iter() {
++        if let Some(slot) = by_uid.get_mut(&*x.uid) {
++            *slot = Some(Rc::clone(x));
++        }
++    }
++    let shown = (!s.settings_open()).then(|| s.current_tab_str()).flatten();
++    let mut out: Vec<Entry> = order
++        .into_iter()
++        .map(|(uid, server, id, open_tab, need, tab_title, dir)| {
++            let info = by_uid.remove(&uid).flatten();
++            let title = info.as_ref().map(|i| i.title.to_string()).filter(|t| !t.is_empty()).unwrap_or(tab_title);
++            let title = if title.is_empty() { "Untitled".to_owned() } else { title };
++            let project = match &info {
++                Some(i) => i.project_name.to_string(),
++                None => dir.rsplit(['/', '\\']).find(|p| !p.is_empty()).unwrap_or("").to_owned(),
++            };
++            let when = info.as_ref().map_or(0, |i| i.request_since.unwrap_or(i.activity));
++            let status = info.as_ref().map(|i| i.status);
++            let mark = match (need, status) {
++                (Some(NeedKind::Waiting), _) | (_, Some(Status::Approval | Status::Question)) => Mark::Waiting,
++                (_, Some(Status::Working)) => Mark::Working,
++                (Some(NeedKind::Failed), _) | (_, Some(Status::Failed)) => Mark::Failed,
++                (Some(NeedKind::Finished), _) | (_, Some(Status::Unread)) => Mark::Unread,
++                _ => Mark::None,
++            };
++            Entry {
++                server_name: open_server_name(s, &input.servers, &server).into_owned(),
++                age: if when > 0 { short_age(input.now, when) } else { String::new() },
++                selected: shown == Some(uid.as_str()),
++                uid,
++                server,
++                id,
++                title,
++                project,
++                mark,
++                when,
++                open_tab,
++                info,
++            }
++        })
++        .collect();
++    out.sort_by(|a, b| (b.mark == Mark::Waiting).cmp(&(a.mark == Mark::Waiting)).then(b.when.cmp(&a.when)));
++    out
++}
++
++/// The block, or `None` when nothing is open and nothing needs you.
++pub(super) fn view(s: &App, p: &Pal, input: &ViewInput) -> Option<El> {
++    let all = entries(s, input);
++    if all.is_empty() {
++        return None;
++    }
++    let open_all = expanded(s);
++    let total = all.len();
++    let cap = limit(s);
++    let fold = folded(s);
++    let shown = if fold { 0 } else if open_all { total } else { total.min(cap) };
++    let waiting = all.iter().any(|e| e.mark == Mark::Waiting);
++    let ver = {
++        let mut h = std::hash::DefaultHasher::new();
++        (
++            (p.theme, p.generation, p.dark, p.forced, p.readable, opencode_ui::readability::stamp()),
++            opencode_i18n::locale().id(),
++            (rune::Tracked::id(&s.appearance_state.icons), rune::Tracked::version(&s.appearance_state.icons)),
++            session_view::style::hover_none(),
++            (open_all, total, shown, cap, fold, waiting),
++        )
++            .hash(&mut h);
++        for e in &all[..shown] {
++            (&e.uid, &e.title, &e.project, &e.server_name, &e.age, e.mark, e.open_tab, e.selected).hash(&mut h);
++        }
++        h.finish()
++    };
++    let rows = rune::memo("nav-open-block", ver, || {
++        let mut block = col().key("nav-open-block").w_full().gap(3.0).child(header(p, fold, total, waiting, cap, open_all));
++        for e in &all[..shown] {
++            block = block.child(open_row(s, p, e));
++        }
++        if !fold && total > cap {
++            let label = if open_all { "Show less".to_owned() } else { format!("Show all ({total})") };
++            block = block.child(toggle_row(p, label, open_all));
++        }
++        block.child(el().key("nav-open-gap").h(7.0))
++    });
++    Some(rows)
++}
++
++/// "Open": a click folds or opens it (kept across restarts, like the other headers); a right-click
++/// chooses how many chats show. Folded, it shows how many there are, and a dot if one is waiting.
++fn header(p: &Pal, fold: bool, total: usize, waiting: bool, cap: usize, open_all: bool) -> El {
++    let mut head = row()
++        .key("nav-open-head")
++        .role("button")
++        .label("Open")
++        .expanded(!fold)
++        .w_full()
++        .h(section_head::H)
++        .px(section_head::PAD_START)
++        .gap(section_head::GAP)
++        .center_y()
++        .radius(section_head::RADIUS)
++        .hover(p.hover)
++        .press(p.pressed)
++        .hover_motion(INSTANT, INSTANT)
++        .on_press(|s: &mut App, tx: &mut Tx| {
++            tx.instant();
++            super::state_mut(s).open_all = false;
++            super::fold_memory::toggle(s, FOLD_ID);
++        })
++        .on_secondary_press(move |s: &mut App, press, tx| {
++            use opencode_ui::popup::{self, Item, Menu};
++            let fold_label = if fold { "Unfold Open" } else { "Fold Open" };
++            let mut menu = Menu::new("Open").item(Item::new("fold", fold_label)).separator();
++            for n in LIMITS {
++                let mark = if n == cap && !open_all { "\u{2713} " } else { "    " };
++                menu = menu.item(Item::new(format!("limit:{n}"), format!("{mark}Show {n} chats")));
++            }
++            let mark = if open_all { "\u{2713} " } else { "    " };
++            menu = menu.item(Item::new("all", format!("{mark}Show all ({total})")));
++            popup::open(s, menu, press, tx, move |s: &mut App, picked, tx| {
++                let Some(picked) = picked else { return };
++                tx.instant();
++                if picked == "fold" {
++                    super::state_mut(s).open_all = false;
++                    super::fold_memory::toggle(s, FOLD_ID);
++                } else if picked == "all" {
++                    let st = super::state_mut(s);
++                    st.open_all = true;
++                    if super::fold_memory::is_folded(&st.collapsed, FOLD_ID) {
++                        super::fold_memory::toggle(s, FOLD_ID);
++                    }
++                } else if let Some(n) = picked.strip_prefix("limit:").and_then(|n| n.parse().ok()) {
++                    set_limit(s, n);
++                }
++            });
++        })
++        .child(section_head::label("Open".to_owned(), p.muted, false));
++    if fold {
++        head = head.child(section_head::count_badge(p, total));
++        if waiting {
++            head = head.child(status_dot(p, Dot::Attention, DOT));
++        }
++    }
++    head
++}
++
++fn toggle_row(p: &Pal, label: String, open: bool) -> El {
++    row()
++        .key(TOGGLE_KEY)
++        .role("button")
++        .label(label.clone())
++        .expanded(open)
++        .w_full()
++        .h(24.0)
++        .px(8.0)
++        .center_y()
++        .radius(6.0)
++        .hover(p.hover)
++        .press(p.pressed)
++        .hover_motion(INSTANT, INSTANT)
++        .on_press(toggle)
++        .child(fade(text(label).font(UI_MED).color(p.faint), UI_MED))
++}
++
++fn mark_el(p: &Pal, mark: Mark) -> Option<El> {
++    match mark {
++        Mark::None => None,
++        Mark::Working => Some(activity_ring_sized(p, 14.0)),
++        Mark::Waiting => Some(status_dot(p, Dot::Attention, DOT)),
++        Mark::Failed => Some(status_dot(p, Dot::Failed, DOT)),
++        Mark::Unread => Some(status_dot(p, Dot::Unread, DOT)),
++    }
++}
++
++fn open_row(s: &App, p: &Pal, e: &Entry) -> El {
++    let project = e.info.as_ref().and_then(|i| open_project(s, i));
++    let avatar = el().size(16.0, 16.0).center().a11y_hidden().child(crate::icons::badge(s, p, project.as_deref(), &e.project));
++    let title = fade(text(crate::tabs::tab_title(&e.title)).font(TITLE).color(if e.selected { p.text } else { p.muted }), TITLE).dir(rune::Direction::Auto);
++    let mut meta = e.project.clone();
++    for part in [e.server_name.as_str(), e.age.as_str()].into_iter().filter(|x| !x.is_empty()) {
++        if !meta.is_empty() {
++            meta.push_str(" \u{b7} ");
++        }
++        meta.push_str(part);
++    }
++    let meta_color = if e.selected { p.muted } else { p.faint };
++    let lines = col()
++        .key("lines")
++        .grow(1.0)
++        .shrink()
++        .min_w(0.0)
++        .gap(LINE_GAP)
++        .child(row().key("line1").w_full().h(16.0).center_y().child(title))
++        .child(row().key("line2").w_full().h(16.0).center_y().child(fade(text(meta).font(META).color(meta_color), META)));
++    let status = mark_el(p, e.mark).map(|m| el().key("mark").absolute(0.0, 0.0).size(SLOT, SLOT).center().a11y_hidden().child(m));
++    let close = e.open_tab.then(|| {
++        let uid = e.uid.clone();
++        let close = row()
++            .key(format!("nav-open-close-{}", e.uid))
++            .role("button")
++            .label(opencode_i18n::t!("common.closeTab"))
++            .focusable(true)
++            .absolute(0.0, 0.0)
++            .size(SLOT, SLOT)
++            .center()
++            .radius(4.0)
++            .focus_inset(p)
++            .hover(p.hover)
++            .press(p.pressed)
++            .on_press(move |s: &mut App, tx: &mut Tx| s.close_tab_animated(&uid, tx))
++            .child(icon(&ic::XMARK_SMALL, 14.0).color(p.icon_muted));
++        session_view::style::hover_reveal(close).instant_changes()
++    });
++    // The ✕ replaces the mark under the pointer (a row that isn't a tab keeps its mark).
++    let status = if close.is_some() { status.map(|m| m.group_opacity(1.0, 0.0)) } else { status };
++    let tail = el().key("tail").size(SLOT, SLOT).children(status).children(close);
++    let (server, id) = (e.server.clone(), e.id.clone());
++    use opencode_ui::focus::FocusExt;
++    row()
++        .key(format!("nav-open-{}", e.uid))
++        .role("button")
++        .label(e.title.clone())
++        .focus_selected(e.selected)
++        .w_full()
++        .h(TWO_LINE_H)
++        .px(8.0)
++        .gap(8.0)
++        .items_start()
++        .pt(6.0)
++        .radius(6.0)
++        .focus_inset(p)
++        .hover_group_focus()
++        .fill(if e.selected { p.pressed } else { Color::TRANSPARENT })
++        .hover(if e.selected { p.pressed } else { p.hover })
++        .press(p.pressed)
++        .hover_motion(INSTANT, INSTANT)
++        .on_press(move |s: &mut App, tx: &mut Tx| crate::surfaces::automations::open_session(s, &server, &id, tx))
++        .child(avatar)
++        .child(lines)
++        .child(tail)
++}
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/row.rs b/packages/desktop/apps/desktop/src/shell/navigation/row.rs
+index 4ef1f6c5cf..20813cbd85 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/row.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/row.rs
+@@ -542,6 +542,15 @@ fn pinned_drag(row_el: El, uid: &str, offset: f32, lifted: bool) -> El {
+     }
+ }
+ 
++/// Fork (Tornos): the Open block's project and server name, drawn as a row's are.
++pub(super) fn open_project<'a>(s: &'a App, info: &super::view_model::NavSession) -> Option<std::borrow::Cow<'a, opencode_kit::model::Project>> {
++    items::project_of(s, info)
++}
++
++pub(super) fn open_server_name<'a>(s: &App, servers: &'a [NavServer], key: &opencode_kit::servers::ServerKey) -> std::borrow::Cow<'a, str> {
++    items::server_name(s, servers, key)
++}
++
+ /// A row's age with no "ago": "now", then "5m", "2h", "3d", "2w", "4mo", "1y".
+ pub(crate) fn short_age(now: i64, then: i64) -> String {
+     let s = (now - then).div_euclid(1000);
+diff --git a/packages/desktop/apps/desktop/src/shell/navigation/row/items.rs b/packages/desktop/apps/desktop/src/shell/navigation/row/items.rs
+index b43c4a15b7..edddc3f2b1 100644
+--- a/packages/desktop/apps/desktop/src/shell/navigation/row/items.rs
++++ b/packages/desktop/apps/desktop/src/shell/navigation/row/items.rs
+@@ -5,7 +5,7 @@ use std::borrow::Cow;
+ use opencode_ui::palette::Pal;
+ use rune::{El, TextStyle};
+ 
+-use super::super::view_model::{NavServer, SessionRow, Status};
++use super::super::view_model::{NavServer, NavSession, SessionRow, Status};
+ use crate::App;
+ 
+ pub(super) const SUB_META: TextStyle = TextStyle::new(11.0, 440.0).lh(16.0);
+@@ -24,21 +24,26 @@ pub(super) fn status_mark(p: &Pal, st: Status) -> Option<El> {
+ }
+ 
+ pub(super) fn session_project<'a>(s: &'a App, sr: &SessionRow) -> Option<std::borrow::Cow<'a, opencode_kit::model::Project>> {
+-    if sr.session.server != *crate::servers::runtime::active(s) {
++    project_of(s, &sr.session)
++}
++
++/// Fork (Tornos): [`session_project`] for a bare session (the Open block has no row).
++pub(super) fn project_of<'a>(s: &'a App, info: &NavSession) -> Option<std::borrow::Cow<'a, opencode_kit::model::Project>> {
++    if info.server != *crate::servers::runtime::active(s) {
+         return s
+             .checkout
+-            .parked_project_for_dir(&sr.session.server, sr.session.project_id.as_deref(), &sr.session.directory)
++            .parked_project_for_dir(&info.server, info.project_id.as_deref(), &info.directory)
+             .map(std::borrow::Cow::Owned);
+     }
+-    if let Some(pid) = sr.session.project_id.as_deref().filter(|id| *id != "global")
++    if let Some(pid) = info.project_id.as_deref().filter(|id| *id != "global")
+         && let Some(proj) = s.project(pid)
+     {
+         return Some(std::borrow::Cow::Borrowed(proj));
+     }
+-    if let Some(si) = s.session_untracked(&sr.session.id) {
++    if let Some(si) = s.session_untracked(&info.id) {
+         return s.project_for_session(si).map(std::borrow::Cow::Borrowed);
+     }
+-    if let Some(si) = s.inbox_archived().iter().find(|a| a.id == sr.session.id) {
++    if let Some(si) = s.inbox_archived().iter().find(|a| a.id == info.id) {
+         return s.project_for_session(si).map(std::borrow::Cow::Borrowed);
+     }
+     None
+diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
+index 17be9b9e87..fbbf3d1347 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
+@@ -470,7 +470,10 @@ fn actions(p: &Pal, home: bool, automations_open: bool, settings_open: bool, nee
+     let needs_row = needs_row.on_press(crate::shell::navigation::needs_you::open);
+     let settings = action_row(p, "nav-settings", &ic::SETTINGS_GEAR, t!("sidebar.settings"), vec![], settings_open)
+         .on_press(|s: &mut App, tx: &mut Tx| s.toggle_settings(tx));
+-    vec![new, home, needs_row, settings, search, automations]
++    // Fork (Tornos): Artifacts, the Open Artifacts library in the side browser, under Automations.
++    let artifacts = action_row(p, crate::shell::navigation::artifacts::KEY, &ic::CUBE, "Artifacts", vec![], false)
++        .on_press(crate::shell::navigation::artifacts::open);
++    vec![new, home, needs_row, settings, search, automations, artifacts]
+ }
+ 
+ /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and

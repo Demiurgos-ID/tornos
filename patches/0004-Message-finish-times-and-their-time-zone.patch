@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tornos <tornos@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 05:54:15 +0000
-Subject: [PATCH 4/6] Message finish times and their time zone
+Subject: [PATCH 4/7] Message finish times and their time zone
 
 ---
  .../crates/opencode-i18n/locales/rune/en.json |  9 ++++-
@@ -13,7 +13,7 @@ Subject: [PATCH 4/6] Message finish times and their time zone
  6 files changed, 105 insertions(+), 1 deletion(-)
 
 diff --git a/packages/desktop/crates/opencode-i18n/locales/rune/en.json b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
-index 67ab612f..c9ce4791 100644
+index 67ab612f68..c9ce479105 100644
 --- a/packages/desktop/crates/opencode-i18n/locales/rune/en.json
 +++ b/packages/desktop/crates/opencode-i18n/locales/rune/en.json
 @@ -855,5 +855,12 @@
@@ -31,7 +31,7 @@ index 67ab612f..c9ce4791 100644
 +  "rune.tornos.messageZone.utc": "UTC"
  }
 diff --git a/packages/desktop/crates/opencode-i18n/src/date.rs b/packages/desktop/crates/opencode-i18n/src/date.rs
-index 3e79d76d..6316c4e2 100644
+index 3e79d76d1c..6316c4e21c 100644
 --- a/packages/desktop/crates/opencode-i18n/src/date.rs
 +++ b/packages/desktop/crates/opencode-i18n/src/date.rs
 @@ -340,3 +340,42 @@ fn first_day(region: &str) -> u32 {
@@ -78,7 +78,7 @@ index 3e79d76d..6316c4e2 100644
 +}
 +
 diff --git a/packages/desktop/crates/session-view/src/timeline/parts_ui.rs b/packages/desktop/crates/session-view/src/timeline/parts_ui.rs
-index 2ae0649d..4323cc83 100644
+index 2ae0649d72..4323cc831a 100644
 --- a/packages/desktop/crates/session-view/src/timeline/parts_ui.rs
 +++ b/packages/desktop/crates/session-view/src/timeline/parts_ui.rs
 @@ -500,6 +500,7 @@ pub(super) fn hash_reply_meta(
@@ -116,7 +116,7 @@ index 2ae0649d..4323cc83 100644
  }
  
 diff --git a/packages/desktop/features/settings/src/lib.rs b/packages/desktop/features/settings/src/lib.rs
-index c4f21d3e..37398a3a 100644
+index c4f21d3edc..37398a3ac8 100644
 --- a/packages/desktop/features/settings/src/lib.rs
 +++ b/packages/desktop/features/settings/src/lib.rs
 @@ -140,6 +140,8 @@ pub struct Settings {
@@ -157,7 +157,7 @@ index c4f21d3e..37398a3a 100644
              spellcheck: v["spellcheck"].as_bool().unwrap_or(d.spellcheck),
              close_to_tray: v["closeToTray"].as_bool().unwrap_or(d.close_to_tray),
 diff --git a/packages/desktop/features/settings/src/pages/general.rs b/packages/desktop/features/settings/src/pages/general.rs
-index fb5f37a9..65f71043 100644
+index fb5f37a9c2..65f71043ac 100644
 --- a/packages/desktop/features/settings/src/pages/general.rs
 +++ b/packages/desktop/features/settings/src/pages/general.rs
 @@ -130,6 +130,12 @@ pub(crate) const MAIN_PREFERENCES: &[PreferenceRow] = &[
@@ -174,7 +174,7 @@ index fb5f37a9..65f71043 100644
      gen_switch("settings-shared-side-panel", "shared-side-panel-switch", key!("settings.general.row.sharedSidePanel.title"), key!("settings.general.row.sharedSidePanel.description"), |s| s.shared_side_panel, |x, on| x.shared_side_panel = on)
          .keywords("right side panel review sidebar persist keep open sessions switch"),
 diff --git a/packages/desktop/features/settings/src/prefs.rs b/packages/desktop/features/settings/src/prefs.rs
-index be30054c..ae301ff0 100644
+index be30054cac..ae301ff079 100644
 --- a/packages/desktop/features/settings/src/prefs.rs
 +++ b/packages/desktop/features/settings/src/prefs.rs
 @@ -118,6 +118,29 @@ choice! {

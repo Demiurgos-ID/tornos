@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tornos <tornos@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 05:54:15 +0000
-Subject: [PATCH 6/6] Sections and order kept on the server (metadata.tornos),
+Subject: [PATCH 6/7] Sections and order kept on the server (metadata.tornos),
  Needs you, searchable Move to by server, safer moves
 
 ---
@@ -15,26 +15,27 @@ Subject: [PATCH 6/6] Sections and order kept on the server (metadata.tornos),
  .../desktop/src/shell/navigation/move_chat.rs | 273 +++++---
  .../desktop/src/shell/navigation/needs_you.rs |  68 ++
  .../src/shell/navigation/row_actions.rs       |  17 +-
- .../src/shell/navigation/section_sync.rs      | 630 ++++++++++++++++++
+ .../src/shell/navigation/section_sync.rs      | 635 ++++++++++++++++++
  .../desktop/src/shell/navigation/source.rs    |   4 +
  .../src/shell/navigation/view_model.rs        |  92 +--
  .../apps/desktop/src/shell/tabs/actions.rs    |   4 +
  .../desktop/src/shell/tabs/sections/mod.rs    |   7 +-
  .../src/shell/tabs/sections/sessions.rs       |  19 +
  .../apps/desktop/src/shell/view/sidebar.rs    |  16 +-
+ .../src/shell/view/sidebar/sections/header.rs |   4 +-
  .../src/shell/view/sidebar/sections/menu.rs   |  65 +-
  .../desktop/src/workspace/windows/taskbar.rs  |  42 ++
  .../crates/opencode-kit/src/model/mod.rs      |   2 +-
  .../opencode-kit/src/model/parse/mod.rs       |   1 +
  .../src/model/parse/session_wire.rs           |   7 +-
  .../crates/opencode-kit/src/model/session.rs  |  94 ++-
- 23 files changed, 1241 insertions(+), 214 deletions(-)
+ 24 files changed, 1249 insertions(+), 215 deletions(-)
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
 
 diff --git a/packages/desktop/apps/desktop/src/session/events/mod.rs b/packages/desktop/apps/desktop/src/session/events/mod.rs
-index 2c41f164..0e471bba 100644
+index 2c41f164a6..0e471bba54 100644
 --- a/packages/desktop/apps/desktop/src/session/events/mod.rs
 +++ b/packages/desktop/apps/desktop/src/session/events/mod.rs
 @@ -372,6 +372,15 @@ impl App {
@@ -54,7 +55,7 @@ index 2c41f164..0e471bba 100644
          // `packages/client/src/solid/data.ts`): its header, its panels and its location card follow.
          if ty == "session.moved" && let Some(directory) = data["location"]["directory"].as_str() && let Some(idx) = self.session_index(sid) {
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs b/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
-index 096aaafd..9ced89f6 100644
+index 096aaafdd9..9ced89f659 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
 @@ -36,6 +36,11 @@ fn write(s: &mut App, next: HashMap<String, Vec<String>>) {
@@ -70,7 +71,7 @@ index 096aaafd..9ced89f6 100644
  pub(crate) fn placed(s: &App, uid: &str) -> bool {
      crate::tabs::sections::state(s).chat_order.values().any(|l| l.iter().any(|u| u == uid))
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
-index 34f932a7..130d0292 100644
+index 34f932a7d7..130d0292d4 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
 @@ -60,6 +60,7 @@ fn reopen(s: &mut App, server: &ServerKey, id: &str, tx: &mut Tx) {
@@ -92,7 +93,7 @@ index 34f932a7..130d0292 100644
      let projects = closed_projects(s, targets);
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs b/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
 new file mode 100644
-index 00000000..9fe42942
+index 0000000000..9fe429429c
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/fold_memory.rs
 @@ -0,0 +1,75 @@
@@ -172,7 +173,7 @@ index 00000000..9fe42942
 +    c.extend(saved);
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
-index b0ef6726..eb079bd5 100644
+index b0ef67264c..eb079bd5c7 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
 @@ -252,17 +252,24 @@ pub fn view(s: &App, p: &Pal) -> El {
@@ -209,7 +210,7 @@ index b0ef6726..eb079bd5 100644
              .child(search.on_press(App::open_session_search))
              .child(automations.on_press(|s: &mut App, tx: &mut Tx| crate::automations::toggle(s, tx)))
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
-index 8861f439..8dae79c7 100644
+index 8861f4390c..8dae79c7b1 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
 @@ -14,6 +14,9 @@ pub mod move_chat;
@@ -240,7 +241,7 @@ index 8861f439..8dae79c7 100644
          {
              let next_selected = {
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/model.rs b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
-index 2ffb0dd8..2eca3b00 100644
+index 2ffb0dd815..2eca3b00c9 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/model.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
 @@ -140,6 +140,8 @@ pub struct NavSession {
@@ -285,7 +286,7 @@ index 2ffb0dd8..2eca3b00 100644
                  || self.sessions.iter().zip(other.sessions.iter()).all(|(a, b)| Rc::ptr_eq(a, b)))
      }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
-index 0beb3062..7e14ca4c 100644
+index 0beb306275..7e14ca4cf1 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
 @@ -11,17 +11,25 @@ use crate::popup::{Item, Menu};
@@ -643,7 +644,7 @@ index 0beb3062..7e14ca4c 100644
  }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs b/packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs
 new file mode 100644
-index 00000000..ac3d21db
+index 0000000000..ac3d21dbfe
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/needs_you.rs
 @@ -0,0 +1,68 @@
@@ -716,7 +717,7 @@ index 00000000..ac3d21db
 +    });
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs b/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
-index 843ccb98..a59f5897 100644
+index 843ccb98d6..a59f589795 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
 @@ -273,10 +273,9 @@ pub(super) fn open_session_menu(
@@ -759,10 +760,10 @@ index 843ccb98..a59f5897 100644
              other => crate::session_menu::run(s, &target, other, tx),
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs b/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
 new file mode 100644
-index 00000000..aec65937
+index 0000000000..d1b7e25c79
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/section_sync.rs
-@@ -0,0 +1,630 @@
+@@ -0,0 +1,635 @@
 +//! Fork (Tornos): sections and manual chat order kept on each chat's server, in the chat's own
 +//! `metadata.tornos` (`{ "section": "Deploys", "sectionOrder": 0, "position": 2 }`), so every
 +//! device on that server shows the same sections and agents can set them (`oc-section`).
@@ -1050,6 +1051,11 @@ index 00000000..aec65937
 +        let t: Option<TornosTag> = n.tornos.as_deref().cloned();
 +        let apply = match sync.seen.get(uid) {
 +            Some(prev) if *prev == t => continue,
++            // Fork (Tornos, fork.44): the echo of this window's own write (the server now holds what
++            // was written here) isn't a change from elsewhere. Taken as one, it undid what happened
++            // here since: removing a section then pressing Undo left its chats sectionless. `seen` is
++            // left as it was, so a list that still shows the old tag doesn't bring it back either.
++            Some(_) if sync.known.get(uid) == Some(&t) => continue,
 +            Some(prev) => {
 +                moved_order |= prev.as_ref().and_then(|p| p.section_order) != t.as_ref().and_then(|x| x.section_order);
 +                moved_pos |= prev.as_ref().and_then(|p| p.position) != t.as_ref().and_then(|x| x.position);
@@ -1394,7 +1400,7 @@ index 00000000..aec65937
 +    tx.wake_after(Duration::ZERO);
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/source.rs b/packages/desktop/apps/desktop/src/shell/navigation/source.rs
-index 3f72850b..34b1d064 100644
+index 3f72850b8e..34b1d064ce 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/source.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/source.rs
 @@ -442,6 +442,7 @@ fn collect_server<'a>(
@@ -1429,7 +1435,7 @@ index 3f72850b..34b1d064 100644
      }
  }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
-index 2c233344..447b9f13 100644
+index 2c23334402..447b9f1334 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
 @@ -320,11 +320,16 @@ pub fn project(input: &ViewInput, settings: &NavigationSettings, prev: Option<&L
@@ -1567,7 +1573,7 @@ index 2c233344..447b9f13 100644
              let section_of = date_sectioner(input.now, opencode_i18n::date::week_start());
              let mut lists: [Vec<usize>; 6] = Default::default();
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/actions.rs b/packages/desktop/apps/desktop/src/shell/tabs/actions.rs
-index 72291e3d..e81de527 100644
+index 72291e3dee..e81de5274a 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/actions.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/actions.rs
 @@ -554,7 +554,11 @@ impl App {
@@ -1583,7 +1589,7 @@ index 72291e3d..e81de527 100644
          self.promote_draft_blobs(&draft, id);
          self.forget_draft_history(&draft);
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
-index 7b43a320..06c712b8 100644
+index 7b43a32042..06c712b8ce 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
 @@ -128,6 +128,8 @@ impl Feature<App> for SidebarSectionsFeature {
@@ -1608,7 +1614,7 @@ index 7b43a320..06c712b8 100644
          {
              let mut rects = s.kernel.slots.untracked(&LIVE).rects.borrow_mut();
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
-index 915ac8ba..9f4d77d3 100644
+index 915ac8ba8b..9f4d77d379 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
 @@ -23,6 +23,25 @@ pub fn add(s: &mut App, uid: &str, id: &str) {
@@ -1638,7 +1644,7 @@ index 915ac8ba..9f4d77d3 100644
  pub fn create(s: &mut App, uid: &str, tx: &mut Tx) {
      let id = crate::windows::store::new_id();
 diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
-index 3960bda2..17be9b9e 100644
+index 3960bda243..17be9b9e87 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/sidebar.rs
 @@ -357,13 +357,15 @@ fn contents(s: &App, p: &Pal, top: f32, peek_shown: bool, inputs: impl std::hash
@@ -1684,8 +1690,23 @@ index 3960bda2..17be9b9e 100644
  }
  
  /// The sidebar's list: shares `App::nav_surface` with `App::nav_order` so rendered order and
+diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs
+index 5feca1c6f1..4a8bb903ad 100644
+--- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs
++++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs
+@@ -198,7 +198,9 @@ pub(crate) fn recent(s: &App, p: &Pal, key: String, id: &str, name: &str, collap
+     if let Some((_, field)) = sec::state(s).naming.editing().filter(|(editing, _)| *editing == id) {
+         return head.child(name_field(p, field, section_head::PAD_START, section_head::RADIUS));
+     }
+-    let slot = end_slot(p, status.filter(|_| collapsed), true).child(remove_button(p, id));
++    // Fork (Tornos, fork.44): no hover ✕ here. It read as "close" but removed the section for every
++    // device on the server; Remove section stays in the header's right-click menu.
++    let slot = end_slot(p, status.filter(|_| collapsed), true);
+     let (toggle_id, rename_id, menu_id) = (id.to_owned(), id.to_owned(), id.to_owned());
+     // Fork (Tornos): the header drags onto a sibling section to change their order (`chat_drag`).
+     let (press_id, drag_id) = (sec::sessions::list_id(id), sec::sessions::list_id(id));
 diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
-index 3d14e3c0..e4a69b8a 100644
+index 3d14e3c0ce..e4a69b8afd 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
 @@ -203,56 +203,48 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
@@ -1784,7 +1805,7 @@ index 3d14e3c0..e4a69b8a 100644
              _ => {}
          }
 diff --git a/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs b/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs
-index 2b1cb07a..7cc4ac5a 100644
+index 2b1cb07ae0..7cc4ac5ad0 100644
 --- a/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs
 +++ b/packages/desktop/apps/desktop/src/workspace/windows/taskbar.rs
 @@ -23,6 +23,30 @@
@@ -1858,7 +1879,7 @@ index 2b1cb07a..7cc4ac5a 100644
                  sum.busy |= busy;
                  sum
 diff --git a/packages/desktop/crates/opencode-kit/src/model/mod.rs b/packages/desktop/crates/opencode-kit/src/model/mod.rs
-index 4e9865e0..bf83a8d9 100644
+index 4e9865e0d3..bf83a8d935 100644
 --- a/packages/desktop/crates/opencode-kit/src/model/mod.rs
 +++ b/packages/desktop/crates/opencode-kit/src/model/mod.rs
 @@ -60,7 +60,7 @@ pub use secret::{AttachedSecret, EnvSecretScope, EnvSecretSummary, SecretRequest
@@ -1871,7 +1892,7 @@ index 4e9865e0..bf83a8d9 100644
  pub use tool::{CODEMODE_LLM_TOOL, CODEMODE_SEARCH_TOOL, CollapsedCallStatus, CollapsedCallSummary, CustomInputSummary, ExecuteGroupFacts, ExecuteScriptCounts, ExecuteSummary, FLATTEN_THRESHOLD, FileChangeStatus, InputScanResult, JobIdField, PreparedToolCalled, PreparedToolFinish, PreparedToolPayload, PreparedToolProgress, ToolDiagnosticSummary, ToolFileSummary, ToolPayload, ToolPayloadBytes, ToolSummary, current_tool_name, is_chainable_patch, normalize_codemode_tool_name, one_line_prefix, release_tls_zstd_contexts, split_tool_namespace, tool_error_metadata};
  pub use transcript::{TextAppendProof, Transcript, UNSEEN, message_created};
 diff --git a/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs b/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs
-index 67f1e580..b30134a1 100644
+index 67f1e5805b..b30134a1ab 100644
 --- a/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs
 +++ b/packages/desktop/crates/opencode-kit/src/model/parse/mod.rs
 @@ -48,6 +48,7 @@ pub fn parse_session(p: &Value) -> SessionInfo {
@@ -1883,7 +1904,7 @@ index 67f1e580..b30134a1 100644
  }
  
 diff --git a/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs b/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs
-index a30e5bab..2bb4d4aa 100644
+index a30e5bab0a..2bb4d4aab7 100644
 --- a/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs
 +++ b/packages/desktop/crates/opencode-kit/src/model/parse/session_wire.rs
 @@ -196,6 +196,8 @@ struct SessionFields {
@@ -1922,7 +1943,7 @@ index a30e5bab..2bb4d4aa 100644
      }
  }
 diff --git a/packages/desktop/crates/opencode-kit/src/model/session.rs b/packages/desktop/crates/opencode-kit/src/model/session.rs
-index bcf32f52..bb8a0ed6 100644
+index bcf32f52a1..bb8a0ed671 100644
 --- a/packages/desktop/crates/opencode-kit/src/model/session.rs
 +++ b/packages/desktop/crates/opencode-kit/src/model/session.rs
 @@ -51,18 +51,69 @@ pub struct SessionRare {

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tornos <tornos@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 08:01:18 +0000
-Subject: [PATCH 2/6] Look and feel: Tornos theme by default, compass send/stop
+Subject: [PATCH 2/7] Look and feel: Tornos theme by default, compass send/stop
  button that opens and closes
 
 ---
@@ -19,7 +19,7 @@ Subject: [PATCH 2/6] Look and feel: Tornos theme by default, compass send/stop
 
 diff --git a/packages/desktop/apps/desktop/assets/tornos-theme.json b/packages/desktop/apps/desktop/assets/tornos-theme.json
 new file mode 100644
-index 00000000..06847a07
+index 0000000000..06847a07c0
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/assets/tornos-theme.json
 @@ -0,0 +1,93 @@
@@ -117,7 +117,7 @@ index 00000000..06847a07
 +  }
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs b/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
-index 4df4fcb7..c4f9a3ae 100644
+index 4df4fcb7c5..c4f9a3ae0a 100644
 --- a/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
 +++ b/packages/desktop/apps/desktop/src/shell/appearance/custom_themes.rs
 @@ -413,8 +413,20 @@ mod native {
@@ -142,7 +142,7 @@ index 4df4fcb7..c4f9a3ae 100644
              scan_dir(&user_dir, &mut merged);
          }
 diff --git a/packages/desktop/apps/desktop/src/shell/appearance/mod.rs b/packages/desktop/apps/desktop/src/shell/appearance/mod.rs
-index 85ac46f2..38474d67 100644
+index 85ac46f26b..38474d678e 100644
 --- a/packages/desktop/apps/desktop/src/shell/appearance/mod.rs
 +++ b/packages/desktop/apps/desktop/src/shell/appearance/mod.rs
 @@ -205,7 +205,7 @@ pub(crate) fn warm_launch_theme() {
@@ -155,7 +155,7 @@ index 85ac46f2..38474d67 100644
          .map(|name| crate::settings::Scheme::parse(&name))
          .or_else(|| saved.as_ref().map(|s| s.scheme))
 diff --git a/packages/desktop/crates/opencode-ui/src/themes.rs b/packages/desktop/crates/opencode-ui/src/themes.rs
-index aca55937..dfdd6f46 100644
+index aca55937ce..dfdd6f46a1 100644
 --- a/packages/desktop/crates/opencode-ui/src/themes.rs
 +++ b/packages/desktop/crates/opencode-ui/src/themes.rs
 @@ -21,6 +21,10 @@ const THEMES: &str = include_str!("../../../apps/desktop/assets/themes.json");
@@ -170,7 +170,7 @@ index aca55937..dfdd6f46 100644
  enum ThemeSource {
      Bundled,
 diff --git a/packages/desktop/crates/session-view/src/composer/mod.rs b/packages/desktop/crates/session-view/src/composer/mod.rs
-index 8a72b98c..b66df865 100644
+index 8a72b98c13..b66df86578 100644
 --- a/packages/desktop/crates/session-view/src/composer/mod.rs
 +++ b/packages/desktop/crates/session-view/src/composer/mod.rs
 @@ -4,6 +4,8 @@
@@ -184,7 +184,7 @@ index 8a72b98c..b66df865 100644
  pub use opencode_ui::prompt_history as history;
 diff --git a/packages/desktop/crates/session-view/src/composer/tornos_compass.rs b/packages/desktop/crates/session-view/src/composer/tornos_compass.rs
 new file mode 100644
-index 00000000..566c5d49
+index 0000000000..566c5d49b5
 --- /dev/null
 +++ b/packages/desktop/crates/session-view/src/composer/tornos_compass.rs
 @@ -0,0 +1,111 @@
@@ -300,7 +300,7 @@ index 00000000..566c5d49
 +    [Beat::new(0.0).opacity(0.0), Beat::new(1.704).opacity(0.0), Beat::new(1.844).opacity(1.0).easing(Easing::LINEAR)],
 +];
 diff --git a/packages/desktop/crates/session-view/src/composer/view.rs b/packages/desktop/crates/session-view/src/composer/view.rs
-index 013acacc..a0c659f8 100644
+index 013acaccf4..a0c659f8eb 100644
 --- a/packages/desktop/crates/session-view/src/composer/view.rs
 +++ b/packages/desktop/crates/session-view/src/composer/view.rs
 @@ -51,22 +51,50 @@ fn apply_card_surface_in(
@@ -362,7 +362,7 @@ index 013acacc..a0c659f8 100644
      // Official `<Tooltip placement="top" inactive={!stopping && disabled}>` and
      // `tabIndex={mode === "normal" ? undefined : -1}` (`editor.tsx:1546-1569`).
 diff --git a/packages/desktop/features/settings/src/lib.rs b/packages/desktop/features/settings/src/lib.rs
-index 2dd46dc7..c4f21d3e 100644
+index 2dd46dc7b5..c4f21d3edc 100644
 --- a/packages/desktop/features/settings/src/lib.rs
 +++ b/packages/desktop/features/settings/src/lib.rs
 @@ -196,7 +196,7 @@ impl Default for Settings {

@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tornos <tornos@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 05:54:15 +0000
-Subject: [PATCH 5/6] Sections, manual chat order and moving chats: sections
+Subject: [PATCH 5/7] Sections, manual chat order and moving chats: sections
  under projects and servers, drag into sections and into place, Move to
  project (the server's own move on one server, copy-confirm-delete across
  servers)
@@ -37,7 +37,7 @@ Subject: [PATCH 5/6] Sections, manual chat order and moving chats: sections
 
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/chat_drag.rs b/packages/desktop/apps/desktop/src/shell/navigation/chat_drag.rs
 new file mode 100644
-index 00000000..df612eac
+index 0000000000..df612eac97
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/chat_drag.rs
 @@ -0,0 +1,528 @@
@@ -571,7 +571,7 @@ index 00000000..df612eac
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs b/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
 new file mode 100644
-index 00000000..096aaafd
+index 0000000000..096aaafdd9
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/chat_order.rs
 @@ -0,0 +1,95 @@
@@ -671,7 +671,7 @@ index 00000000..096aaafd
 +    write(s, next);
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
-index 9a6b96b0..b0ef6726 100644
+index 9a6b96b008..b0ef67264c 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
 @@ -324,7 +324,7 @@ pub fn view(s: &App, p: &Pal) -> El {
@@ -729,7 +729,7 @@ index 9a6b96b0..b0ef6726 100644
  
      let shelf = shelf_idx.map(|idx| {
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
-index 39cee7b9..6878cff8 100644
+index 39cee7b9aa..6878cff81f 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
 @@ -43,6 +43,8 @@ fn date_title(date: DateSection) -> &'static str {
@@ -853,7 +853,7 @@ index 39cee7b9..6878cff8 100644
  }
  
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
-index 282b0a81..8861f439 100644
+index 282b0a81ab..8861f4390c 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
 @@ -10,7 +10,10 @@ pub mod layout_editor;
@@ -885,7 +885,7 @@ index 282b0a81..8861f439 100644
          });
      }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/model.rs b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
-index e032f988..2ffb0dd8 100644
+index e032f98801..2ffb0dd815 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/model.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
 @@ -208,6 +208,8 @@ pub struct UserSection {
@@ -927,7 +927,7 @@ index e032f988..2ffb0dd8 100644
  /// Fork: splits a project name `Area › Project` (or `Area / Project`) into the area and the
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
 new file mode 100644
-index 00000000..0beb3062
+index 0000000000..0beb306275
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/move_chat.rs
 @@ -0,0 +1,317 @@
@@ -1249,7 +1249,7 @@ index 00000000..0beb3062
 +    }
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/row.rs b/packages/desktop/apps/desktop/src/shell/navigation/row.rs
-index 379e0ff6..4ef1f6c5 100644
+index 379e0ff65a..4ef1f6c5cf 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/row.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/row.rs
 @@ -269,6 +269,13 @@ fn render_session_row(
@@ -1332,7 +1332,7 @@ index 379e0ff6..4ef1f6c5 100644
  /// pointer above its neighbours while lifted, and steps aside as another passes it.
  fn pinned_drag(row_el: El, uid: &str, offset: f32, lifted: bool) -> El {
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs b/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
-index 80668029..843ccb98 100644
+index 80668029ab..843ccb98d6 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/row_actions.rs
 @@ -273,6 +273,15 @@ pub(super) fn open_session_menu(
@@ -1379,7 +1379,7 @@ index 80668029..843ccb98 100644
              other => crate::session_menu::run(s, &target, other, tx),
          }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/source.rs b/packages/desktop/apps/desktop/src/shell/navigation/source.rs
-index dd53444d..3f72850b 100644
+index dd53444ddd..3f72850b8e 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/source.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/source.rs
 @@ -784,7 +784,8 @@ pub fn collect_input(s: &App) -> ViewInput {
@@ -1393,7 +1393,7 @@ index dd53444d..3f72850b 100644
      }
  }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
-index 2952d0df..2c233344 100644
+index 2952d0df29..2c23334402 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
 @@ -46,12 +46,15 @@ struct Spec {
@@ -1803,7 +1803,7 @@ index 2952d0df..2c233344 100644
          carry_epochs(prev, &mut sections, dropped);
      }
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
-index d03857a3..663cde97 100644
+index d03857a3f1..663cde97b6 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
 @@ -20,7 +20,7 @@ pub(super) fn finish(
@@ -1823,7 +1823,7 @@ index d03857a3..663cde97 100644
 +    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running, depth: item.depth }
  }
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
-index bde3ae5a..7b43a320 100644
+index bde3ae5ace..7b43a32042 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/mod.rs
 @@ -48,6 +48,9 @@ pub struct SectionsState {
@@ -1845,7 +1845,7 @@ index bde3ae5a..7b43a320 100644
      st.seen_tabs_ver.set(Some(tabs_ver));
  }
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/model.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/model.rs
-index 5099d329..60f3cda3 100644
+index 5099d329e4..60f3cda3f4 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/sections/model.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/model.rs
 @@ -78,6 +78,9 @@ pub struct Section {
@@ -1887,7 +1887,7 @@ index 5099d329..60f3cda3 100644
      }
      *items = kept;
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/old_groups.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/old_groups.rs
-index 9d5c3341..8d362f6e 100644
+index 9d5c334157..8d362f6e8b 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/sections/old_groups.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/old_groups.rs
 @@ -34,7 +34,7 @@ pub(super) fn convert(doc: &mut Doc) -> Option<Value> {
@@ -1900,7 +1900,7 @@ index 9d5c3341..8d362f6e 100644
      }
      Some(old)
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/ops.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/ops.rs
-index 4e4f10a9..2b08ef22 100644
+index 4e4f10a9e8..2b08ef22a4 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/sections/ops.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/ops.rs
 @@ -92,7 +92,7 @@ pub fn create(s: &mut App, uids: &[String], tx: &mut Tx) {
@@ -1921,7 +1921,7 @@ index 4e4f10a9..2b08ef22 100644
          }
      });
 diff --git a/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs b/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
-index 210038aa..915ac8ba 100644
+index 210038aa8c..915ac8ba8b 100644
 --- a/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
 +++ b/packages/desktop/apps/desktop/src/shell/tabs/sections/sessions.rs
 @@ -27,7 +27,7 @@ pub fn add(s: &mut App, uid: &str, id: &str) {
@@ -1971,7 +1971,7 @@ index 210038aa..915ac8ba 100644
 +    });
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs
-index e0ad9c37..5feca1c6 100644
+index e0ad9c37ed..5feca1c6f1 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/header.rs
 @@ -200,6 +200,8 @@ pub(crate) fn recent(s: &App, p: &Pal, key: String, id: &str, name: &str, collap
@@ -1998,7 +1998,7 @@ index e0ad9c37..5feca1c6 100644
          .on_secondary_press(move |s: &mut App, press: rune::PointerPress, tx: &mut Tx| super::menu::recent_header(s, &menu_id, collapsed, press.into(), tx))
  }
 diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/look.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/look.rs
-index 85a4df74..06445ff9 100644
+index 85a4df74d5..06445ff9d7 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/look.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/look.rs
 @@ -73,8 +73,8 @@ fn sections_scene(s: &mut App, picks: bool) {
@@ -2013,7 +2013,7 @@ index 85a4df74..06445ff9 100644
      st.selection = crate::tabs::sections::select::Selection::Empty;
      if picks {
 diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
-index a1875b4d..3d14e3c0 100644
+index a1875b4d8d..3d14e3c0ce 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/menu.rs
 @@ -199,9 +199,36 @@ pub(super) fn recent_header(s: &mut App, id: &str, collapsed: bool, at: PopupAnc
@@ -2080,7 +2080,7 @@ index a1875b4d..3d14e3c0 100644
          }
      });
 diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/story.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/story.rs
-index 31c49d84..16ccd86c 100644
+index 31c49d8454..16ccd86c42 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/story.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/story.rs
 @@ -70,7 +70,7 @@ fn setup(s: &mut App) {
@@ -2093,7 +2093,7 @@ index 31c49d84..16ccd86c 100644
      st.naming = Default::default();
      st.drag = Default::default();
 diff --git a/packages/desktop/crates/opencode-kit/src/client.rs b/packages/desktop/crates/opencode-kit/src/client.rs
-index 902bdda6..e3d15d43 100644
+index 902bdda606..e3d15d43e5 100644
 --- a/packages/desktop/crates/opencode-kit/src/client.rs
 +++ b/packages/desktop/crates/opencode-kit/src/client.rs
 @@ -493,6 +493,11 @@ impl Server {
@@ -2109,7 +2109,7 @@ index 902bdda6..e3d15d43 100644
          self.write_within(method, path, body, Duration::from_secs(15)).await
      }
 diff --git a/packages/desktop/crates/opencode-ui/src/popup/menu.rs b/packages/desktop/crates/opencode-ui/src/popup/menu.rs
-index 9b978cff..87096b76 100644
+index 9b978cff24..87096b765a 100644
 --- a/packages/desktop/crates/opencode-ui/src/popup/menu.rs
 +++ b/packages/desktop/crates/opencode-ui/src/popup/menu.rs
 @@ -487,6 +487,12 @@ impl Menu {

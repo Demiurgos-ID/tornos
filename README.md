@@ -18,20 +18,25 @@ do with Tornos SA, the Swiss machine-tool maker.
 
 ## Screenshots
 
-*Mockups with demo data (drawn from `docs/screenshots/src/mock.html` in the Tornos theme), not captures of the running app.*
+*Captured from a test build of Tornos 2.6.4-fork.44 against two demo servers filled with made-up
+chats.*
+
+![Tornos: the Open block above a Server › Area › Project › Section tree, and a chat](docs/screenshots/main-window.png)
 
 | | |
 |---|---|
-| ![Group by Server: server, area, project, section, chat](docs/screenshots/sidebar-areas.png) | ![Move to project: a list you can type in, grouped by server](docs/screenshots/move-chat.png) |
-| **Nested sidebar:** Server › Area › Project › Section › chat | **Move to project…** on a chat's right-click menu |
-| ![Dragging a chat into a section](docs/screenshots/drag-chat.png) | ![List options: group by, sort, fold all](docs/screenshots/list-options.png) |
-| **Drag** a chat into a section, project or another server | **List options:** Group by Project/Server/Date, manual order, Fold all |
+| ![Two servers in one sidebar, each with its areas and projects](docs/screenshots/sidebar-servers.png) | ![A chat's right-click menu: Add to section, Move to project](docs/screenshots/chat-menu.png) |
+| **Several servers in one list**, each with its areas, projects and sections | **A chat's menu:** Add to section, Move to project… |
+| ![Move to project: a list you can type in, grouped by server](docs/screenshots/move-chat.png) | ![Area context: instructions and facts loaded into every chat of the area](docs/screenshots/area-context.png) |
+| **Move to project:** type to filter, grouped by server | **Area context:** instructions and facts for every chat in an area |
+| ![List options: sort, group by, fold all](docs/screenshots/list-options.png) | |
+| **List options:** Group by Project/Server/Date, manual order, Fold all | |
 
 ## What it adds
 
 Tornos is a small patch queue on top of an official OpenCode desktop release (currently `v2.6.4`):
-six patches in `patches/`, in order. Everything else is the upstream app. Current version:
-`2.6.4-fork.39`.
+seven patches in `patches/`, in order. Everything else is the upstream app. Current version:
+`2.6.4-fork.44`.
 
 **0001, Identity: runs beside the official app**
 
@@ -89,10 +94,32 @@ six patches in `patches/`, in order. Everything else is the upstream app. Curren
 - Move to is a list you can type in, grouped by server; moves are safer (confirm, then delete).
 - Folded headers are remembered.
 
-**Optional server plugin: search inside chats.** OpenCode's own search only matches chat titles.
-[`server-plugin/tornos-search/`](server-plugin/tornos-search/) is a small read-only OpenCode
-server plugin that searches the text of chats too; a client can call it as
-`POST /api/rpc/tornos-search/search`. The desktop patches above do not need it.
+**0007, Open block and Area context**
+
+- **Open** at the top of the list: the chats you have open on every server, those that need you
+  first. Its header folds; right-click it to show 3, 5, 8, 10 or 15 chats, or all.
+- An **Artifacts** button that opens the server's Open Artifacts library in the side browser (it
+  needs the Open Artifacts plugin on that server).
+- **Area context:** right-click an area for instructions and facts that every chat in that area
+  receives. They are kept on each server by the `tornos-areas` plugin (below); the app only edits
+  them, and saves only to the servers it read them from.
+
+### Server plugins
+
+Copy a folder to `~/.config/opencode/plugins/` on the machine that runs the OpenCode server and
+restart the server.
+
+- [`server-plugin/tornos-areas/`](server-plugin/tornos-areas/): keeps each area's instructions
+  and facts on the server and adds them to every chat in the area, whichever app started it.
+  Area context (0007) needs it; nothing else does.
+- [`server-plugin/tornos-search/`](server-plugin/tornos-search/): read-only search inside chats
+  (OpenCode's own search only matches titles), as `POST /api/rpc/tornos-search/search`.
+
+### Known issues
+
+- **Remove section** can come back by itself on a server where sections are kept: the next sync
+  brings the section back. Undo after Remove no longer clears it (fixed in fork.44).
+- Patches are tested on Windows only; the screenshots come from a Linux test build.
 
 ### Moving chats is experimental
 
@@ -166,6 +193,13 @@ what moved, and export again.
 an exported series (it skips private commits, normalises headers, checks for private markers, and
 with a checkout proves the result applies with both `git am` and `git apply`).
 `tools/make-branding.py` builds the icon set from a one-colour SVG mark.
+
+## Other OpenCode apps
+
+Tornos is one person's tool for keeping many agent chats on several machines in order. If you
+mainly want to run several coding agents side by side, look at
+[T3 Code](https://github.com/pingdotgg/t3code). For OpenCode on your phone, see
+[WhisperCode](https://github.com/DNGriffin/whispercode).
 
 ## Licence
 

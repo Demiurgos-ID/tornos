@@ -1,7 +1,7 @@
 From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
 From: Tornos <tornos@users.noreply.github.com>
 Date: Sat, 19 Dec 2026 05:54:15 +0000
-Subject: [PATCH 3/6] =?UTF-8?q?Sidebar:=20group=20by=20project/server/date?=
+Subject: [PATCH 3/7] =?UTF-8?q?Sidebar:=20group=20by=20project/server/date?=
  =?UTF-8?q?,=20areas=20(Area=20=E2=80=BA=20Project),=20move=20to=20area,?=
  =?UTF-8?q?=20new=20project=20in=20an=20area,=20Settings=20in=20the=20side?=
  =?UTF-8?q?bar,=20list=20options=20on=20top?=
@@ -27,7 +27,7 @@ Content-Transfer-Encoding: 8bit
  create mode 100644 packages/desktop/apps/desktop/src/shell/navigation/new_project.rs
 
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
-index 0d29397d..34f932a7 100644
+index 0d29397de2..34f932a7d7 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/customize.rs
 @@ -134,10 +134,37 @@ fn build_menu(s: &App) -> Menu {
@@ -80,7 +80,7 @@ index 0d29397d..34f932a7 100644
          "toggle:project" => s.change_settings(|x| x.new_navigation.show_project = !x.new_navigation.show_project),
          "toggle:server" => s.change_settings(|x| x.new_navigation.show_server = !x.new_navigation.show_server),
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list.rs b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
-index cfb58b8a..9a6b96b0 100644
+index cfb58b8a48..9a6b96b008 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/list.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/list.rs
 @@ -94,6 +94,9 @@ pub fn settle_moves(s: &mut App, tx: &mut Tx) -> bool {
@@ -142,7 +142,7 @@ index cfb58b8a..9a6b96b0 100644
          blocks
      };
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
-index db420409..39cee7b9 100644
+index db42040952..39cee7b9aa 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/list/section.rs
 @@ -25,6 +25,7 @@ fn section_title(heading: &SectionHeading) -> String {
@@ -292,7 +292,7 @@ index db420409..39cee7b9 100644
 +    );
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
-index 40363209..282b0a81 100644
+index 4036320976..282b0a81ab 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/mod.rs
 @@ -9,6 +9,7 @@ pub mod hide;
@@ -339,7 +339,7 @@ index 40363209..282b0a81 100644
              let mut changed = false;
              if !tx.input_waiting()
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/model.rs b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
-index 6b257b97..e032f988 100644
+index 6b257b9705..e032f98801 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/model.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/model.rs
 @@ -300,6 +300,8 @@ pub enum SectionHeading {
@@ -376,7 +376,7 @@ index 6b257b97..e032f988 100644
  pub struct ListView {
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/new_project.rs b/packages/desktop/apps/desktop/src/shell/navigation/new_project.rs
 new file mode 100644
-index 00000000..a746e5c0
+index 0000000000..a746e5c0fb
 --- /dev/null
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/new_project.rs
 @@ -0,0 +1,156 @@
@@ -537,7 +537,7 @@ index 00000000..a746e5c0
 +    sized_modal("tornos-new-project", p, DialogSize::Normal, Fit::Content, dialog_window(cx, s.effective_zoom()), card)
 +}
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
-index 07f2f878..2952d0df 100644
+index 07f2f87898..2952d0df29 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model.rs
 @@ -46,11 +46,12 @@ struct Spec {
@@ -622,7 +622,7 @@ index 07f2f878..2952d0df 100644
              }
              let mut sec = finish(item, input, &requests, &status_of, &make_session_row);
 diff --git a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
-index 1bf16562..d03857a3 100644
+index 1bf16562c7..d03857a3f1 100644
 --- a/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
 +++ b/packages/desktop/apps/desktop/src/shell/navigation/view_model/sections.rs
 @@ -73,5 +73,5 @@ pub(super) fn finish(
@@ -633,7 +633,7 @@ index 1bf16562..d03857a3 100644
 +    Section { id: item.id, vhdr_key, kind: item.kind, heading: item.heading, collapsible, collapsed, rows, hidden_mark, hidden_sessions, unread, read, running, nested: item.nested }
  }
 diff --git a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs
-index 3e6d5d41..3fba4993 100644
+index 3e6d5d411a..3fba499361 100644
 --- a/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs
 +++ b/packages/desktop/apps/desktop/src/shell/view/sidebar/sections/mod.rs
 @@ -166,7 +166,9 @@ pub(crate) fn list(s: &App, p: &Pal, lead: Option<El>) -> El {
@@ -648,7 +648,7 @@ index 3e6d5d41..3fba4993 100644
          row()
              .key("sections-options")
 diff --git a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs
-index 28b9c901..d21d8bbd 100644
+index 28b9c90189..d21d8bbd33 100644
 --- a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs
 +++ b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/pool.rs
 @@ -27,7 +27,9 @@ const MAX_CHUNK_LINE_BYTES: usize = 4 * 1024;
@@ -854,7 +854,7 @@ index 28b9c901..d21d8bbd 100644
      })
  }
 diff --git a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs
-index cc1ffbc9..ea20b057 100644
+index cc1ffbc9c6..ea20b0570c 100644
 --- a/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs
 +++ b/packages/desktop/crates/opencode-kit/src/client/browser_rpc/tunnel/proxy/conn.rs
 @@ -74,7 +74,12 @@ fn validate_request_target(
@@ -872,7 +872,7 @@ index cc1ffbc9..ea20b057 100644
  }
  
 diff --git a/packages/desktop/crates/opencode-kit/src/client/upload.rs b/packages/desktop/crates/opencode-kit/src/client/upload.rs
-index ebf47660..ab7147e3 100644
+index ebf4766031..ab7147e3b9 100644
 --- a/packages/desktop/crates/opencode-kit/src/client/upload.rs
 +++ b/packages/desktop/crates/opencode-kit/src/client/upload.rs
 @@ -66,7 +66,14 @@ impl Server {
@@ -938,7 +938,7 @@ index ebf47660..ab7147e3 100644
          #[cfg(target_arch = "wasm32")]
          let timeout = Some(UPLOAD_RESPONSE_TIMEOUT);
 diff --git a/packages/desktop/features/settings/src/new_navigation.rs b/packages/desktop/features/settings/src/new_navigation.rs
-index 2f6904bf..866e94fb 100644
+index 2f6904bf95..866e94fbc6 100644
 --- a/packages/desktop/features/settings/src/new_navigation.rs
 +++ b/packages/desktop/features/settings/src/new_navigation.rs
 @@ -34,14 +34,20 @@ named_enum! {
